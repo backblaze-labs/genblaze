@@ -14,7 +14,9 @@ Families, ordered most-specific-first:
    unstable example.
 4. ``gmi-video-kling-v21`` — Kling V2.1 (Text2Video / Image2Video),
    PascalCase wire form via ``canonical_slug``.
-5. ``gmi-video-seedance`` — Seedance first/last-frame (FLF2V) and
+5. ``gmi-video-kling-turbo-i2v`` — Kling 3.0 Turbo I2V. Routes the
+   source to ``first_frame`` and uses a string duration.
+6. ``gmi-video-seedance`` — Seedance first/last-frame (FLF2V) and
    single-image I2V. Adds ``first_frame`` / ``last_frame`` — GMI's
    documented native slot names — so both frames of an FLF2V pair reach
    the wire instead of silently degrading to the fallback's single
@@ -49,6 +51,7 @@ from genblaze_core.providers import (
     ModelSpec,
     ParamSchema,
     ParamSurface,
+    StringSchema,
     route_images,
 )
 
@@ -84,6 +87,11 @@ def _coerce_whole_seconds(value: Any) -> Any:
         if re.fullmatch(r"[+-]?\d+", stripped):
             return int(stripped)
     return value
+
+
+def _coerce_kling_duration(value: Any) -> Any:
+    seconds = _coerce_whole_seconds(value)
+    return str(seconds) if type(seconds) is int else seconds
 
 
 _DURATION_PARAM_CONTRACT: _DurationParamContract = {
@@ -212,10 +220,8 @@ _GMI_VIDEO_VEO_FAMILY = ModelFamily(
 
 # Kling V2.1 wire form is PascalCase per GMI's 2026-04-14 blog
 # (``Kling-Text2Video-V2.1-Master`` $0.28/req, ``Kling-Image2Video-V2.1-Master``
-# $0.28/req). Newer V2.5/V3 series ship lowercase (``kling-v2-5-turbo``,
-# ``kling-v3-text-to-video``); they hit the permissive fallback. This
-# family captures only the PascalCase V2.1 family that needs canonical
-# rewriting from lowercase callers.
+# $0.28/req). Newer examples such as ``kling-v2-5-turbo`` and
+# ``kling-v3-text-to-video`` use lowercase and fall through to the fallback.
 _KLING_V21_CANONICAL: dict[str, str] = {
     "kling-text2video-v2.1-master": "Kling-Text2Video-V2.1-Master",
     "kling-image2video-v2.1-master": "Kling-Image2Video-V2.1-Master",
@@ -249,6 +255,34 @@ _GMI_VIDEO_KLING_V21_FAMILY = ModelFamily(
     description="Kling V2.1 (Master) — Text2Video / Image2Video on GMI.",
     example_slugs=("Kling-Text2Video-V2.1-Master", "Kling-Image2Video-V2.1-Master"),
     canonical_slug=_kling_v21_canonical,
+    probe=empty_payload_request_probe,
+)
+
+
+_GMI_VIDEO_KLING_TURBO_I2V_FAMILY = ModelFamily(
+    name="gmi-video-kling-turbo-i2v",
+    pattern=re.compile(r"^kling-3\.0-turbo-i2v$", re.IGNORECASE),
+    spec_template=ModelSpec(
+        model_id="*",
+        modality=Modality.VIDEO,
+        input_mapping=route_images(slots=("first_frame",)),
+        param_required=frozenset({"first_frame"}),
+        param_schemas={
+            "first_frame": StringSchema(min_len=1),
+            "prompt": StringSchema(max_len=2500),
+            "duration": StringSchema(enum=frozenset(str(value) for value in range(3, 16))),
+            "resolution": StringSchema(enum=frozenset({"720p", "1080p"})),
+        },
+        extras=_ENVELOPE,
+        **ParamSurface.empty()
+        .extend("first_frame", "prompt", "duration", "resolution")
+        .with_aliases(image="first_frame", image_url="first_frame")
+        .with_coercers(duration=_coerce_kling_duration)
+        .build(),
+    ),
+    description="Kling 3.0 Turbo image-to-video with a single source frame.",
+    example_slugs=("kling-3.0-turbo-i2v",),
+    canonical_slug=str.lower,
     probe=empty_payload_request_probe,
 )
 
@@ -312,6 +346,7 @@ def build_video_registry() -> ModelRegistry:
             _GMI_VIDEO_WAN_R2V_FAMILY,
             _GMI_VIDEO_VEO_FAMILY,
             _GMI_VIDEO_KLING_V21_FAMILY,
+            _GMI_VIDEO_KLING_TURBO_I2V_FAMILY,
             _GMI_VIDEO_SEEDANCE_FAMILY,
         ),
         fallback=_FALLBACK,

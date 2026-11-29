@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 import pytest
 from genblaze_core.exceptions import ProviderError
-from genblaze_core.models.enums import ProviderErrorCode, StepStatus
+from genblaze_core.models.enums import Modality, ProviderErrorCode, StepStatus
 from genblaze_core.models.step import Step
 from genblaze_core.providers.base import SubmitResult
 from genblaze_core.testing import ProviderComplianceTests
@@ -76,6 +76,99 @@ def test_submit_image_to_video(provider):
     provider.submit(step)
     body = provider._http_client.post.call_args.kwargs.get("json")
     assert body["payload"]["image"] == "https://example.com/image.png"
+
+
+@pytest.mark.parametrize("duration", [3, "3", 3.0])
+def test_submit_kling_turbo_routes_input_to_first_frame(provider, duration):
+    from genblaze_core.models.asset import Asset
+
+    step = Step(
+        provider="gmicloud",
+        model="kling-3.0-turbo-i2v",
+        prompt="Slow push toward a trail bottle",
+        params={"duration": duration, "resolution": "720p"},
+        inputs=[Asset(url="https://example.com/anchor.png", media_type="image/png")],
+    )
+
+    provider.submit(step)
+
+    assert provider._http_client.post.call_args.kwargs["json"] == {
+        "model": "kling-3.0-turbo-i2v",
+        "payload": {
+            "prompt": "Slow push toward a trail bottle",
+            "first_frame": "https://example.com/anchor.png",
+            "duration": "3",
+            "resolution": "720p",
+        },
+    }
+
+
+@pytest.mark.parametrize("field", ["first_frame", "image", "image_url"])
+def test_kling_turbo_respects_an_explicit_first_frame(provider, field):
+    from genblaze_core.models.asset import Asset
+
+    step = Step(
+        provider="gmicloud",
+        model="kling-3.0-turbo-i2v",
+        params={field: "https://example.com/selected.png"},
+        inputs=[Asset(url="https://example.com/chained.png", media_type="image/png")],
+    )
+
+    assert provider.prepare_payload(step) == {"first_frame": "https://example.com/selected.png"}
+
+
+def test_kling_turbo_pipeline_routes_an_external_image(provider, monkeypatch):
+    from genblaze_core import Pipeline
+    from genblaze_core.models.asset import Asset
+
+    submit = provider.submit
+
+    def submit_without_wait(step, config=None):
+        result = submit(step, config)
+        return SubmitResult(prediction_id=result.prediction_id)
+
+    monkeypatch.setattr(provider, "submit", submit_without_wait)
+    source = Asset(url="https://example.com/anchor.png", media_type="image/png", sha256="a" * 64)
+    run, _ = (
+        Pipeline("kling-turbo-test")
+        .step(
+            provider,
+            model="KLING-3.0-TURBO-I2V",
+            modality=Modality.VIDEO,
+            external_inputs=[source],
+            duration=15,
+            resolution="1080p",
+        )
+        .run(timeout=5, raise_on_failure=True)
+    )
+
+    assert run.steps[0].status == StepStatus.SUCCEEDED
+    assert run.steps[0].assets[0].media_type == "video/mp4"
+    assert provider._http_client.post.call_args.kwargs["json"] == {
+        "model": "kling-3.0-turbo-i2v",
+        "payload": {"first_frame": source.url, "duration": "15", "resolution": "1080p"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("params", "field"),
+    [
+        ({}, "first_frame"),
+        ({"first_frame": ""}, "first_frame"),
+        ({"first_frame": "https://example.com/anchor.png", "duration": 2}, "duration"),
+        ({"first_frame": "https://example.com/anchor.png", "duration": 16}, "duration"),
+        ({"first_frame": "https://example.com/anchor.png", "duration": 3.5}, "duration"),
+        ({"first_frame": "https://example.com/anchor.png", "resolution": "4K"}, "resolution"),
+    ],
+)
+def test_kling_turbo_rejects_invalid_parameters_without_submitting(provider, params, field):
+    step = Step(provider="gmicloud", model="kling-3.0-turbo-i2v", params=params)
+
+    with pytest.raises(ProviderError, match=field) as exc_info:
+        provider.submit(step)
+
+    assert exc_info.value.error_code == ProviderErrorCode.INVALID_INPUT
+    provider._http_client.post.assert_not_called()
 
 
 # --- Poll ---
@@ -629,8 +722,7 @@ def test_seedance_single_image_maps_to_first_frame(provider):
 
 
 def test_unknown_video_model_still_hits_fallback(provider):
-    """A genuinely-unknown video slug still routes through the permissive
-    fallback's single ``image`` slot — only Seedance was pulled out of it."""
+    """Unknown video slugs continue to route through the fallback's single ``image`` slot."""
     from genblaze_core.models.asset import Asset
 
     step = Step(
