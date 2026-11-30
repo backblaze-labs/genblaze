@@ -27,7 +27,9 @@ class LangSmithTracer(Tracer):
     """Route pipeline observability to LangSmith.
 
     Args:
-        project_name: Target LangSmith project (defaults to ``default``).
+        project_name: Target LangSmith project. When omitted, the LangSmith
+            SDK resolves it (``LANGSMITH_PROJECT``, ``LANGCHAIN_PROJECT``,
+            then ``"default"``).
         api_key: Optional LangSmith API key (falls back to env vars).
         client: Pre-configured ``langsmith.Client``. If omitted, one is created.
     """
@@ -35,7 +37,7 @@ class LangSmithTracer(Tracer):
     def __init__(
         self,
         *,
-        project_name: str = "default",
+        project_name: str | None = None,
         api_key: str | None = None,
         client: Any = None,
     ) -> None:
@@ -49,6 +51,7 @@ class LangSmithTracer(Tracer):
                 ) from exc
             client = Client(api_key=api_key) if api_key else Client()
         self._client = client
+        # None defers to Client.create_run, which applies the SDK's own env lookup.
         self._project = project_name
         # Track in-flight LangSmith run UUIDs so step runs can parent correctly.
         self._run_ids: dict[str, str] = {}  # pipeline run_id → LangSmith run id
