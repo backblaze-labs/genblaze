@@ -24,15 +24,18 @@ class StepSpan:
     end_time: float = 0.0
     attributes: dict[str, Any] = field(default_factory=dict)
     _otel_span: Any = field(default=None, repr=False)
+    _otel_token: Any = field(default=None, repr=False)
 
     def __enter__(self) -> StepSpan:
         self.start_time = time.monotonic()
-        # Start an OTel span if the SDK is available (soft dependency)
+        # Start an OTel span if the SDK is available (soft dependency). It
+        # parents to the current span (the Pipeline's step span).
         try:
             from opentelemetry import trace
 
             tracer = trace.get_tracer("genblaze")
             self._otel_span = tracer.start_span(self.name)
+            self._attach_otel_context()
             if self.step_id:
                 self._set_otel_attribute("genblaze.step_id", self.step_id)
             if self.run_id:
@@ -78,6 +81,7 @@ class StepSpan:
                     self._otel_span.end()
                 except Exception:  # noqa: S110
                     pass
+                self._detach_otel_context()
 
     @property
     def duration_ms(self) -> float:
@@ -87,6 +91,35 @@ class StepSpan:
         """Record a span attribute locally and on the active OTel span."""
         self.attributes[key] = value
         self._set_otel_attribute(key, value)
+
+    def _attach_otel_context(self) -> None:
+        """Make the span current so HTTP-client spans nest under it.
+
+        ``with`` keeps attach and detach in the same contextvars context, so
+        concurrent steps never see each other's span. Best-effort: tracing
+        must not break execution.
+        """
+        try:
+            from opentelemetry import context, trace
+
+            # API-only installs return INVALID_SPAN; attaching it would hide a
+            # propagated (e.g. traceparent) parent, so leave the context alone.
+            if not self._otel_span.get_span_context().is_valid:
+                return
+            self._otel_token = context.attach(trace.set_span_in_context(self._otel_span))
+        except Exception:  # noqa: S110
+            pass
+
+    def _detach_otel_context(self) -> None:
+        if self._otel_token is None:
+            return
+        try:
+            from opentelemetry import context
+
+            context.detach(self._otel_token)
+        except Exception:  # noqa: S110
+            pass
+        self._otel_token = None
 
     def _set_otel_attribute(self, key: str, value: Any) -> None:
         """Best-effort OTel attribute write; tracing must not break execution."""

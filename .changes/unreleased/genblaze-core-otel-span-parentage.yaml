@@ -1,0 +1,14 @@
+component: genblaze-core
+kind: Fixed
+body: |-
+  `OTelTracer` step spans now nest under their run span, and the provider's
+    per-invocation span (one per model tried) nests under its step span; a run
+    started inside an existing span joins that trace, and `batch_run` /
+    `abatch_run` runs become sibling subtrees of it. Work outside a step
+    (pre-moderation, sink writes) is not part of the run's trace. A step span
+    now ends when a fallback model is used and records it as
+    `genblaze.final_model`. With only `opentelemetry-api` installed, a
+    propagated parent context is left untouched. `CompositeTracer` now fires
+    `on_step_end` and `on_run_end` in reverse (LIFO) order so
+    context-attaching tracers unwind cleanly (#89).
+time: '2026-12-01T05:51:17Z'

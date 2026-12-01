@@ -102,6 +102,8 @@ dev = [
     "httpx>=0.24,<1",
     "cryptography>=42.0,<51",
     "opentelemetry-api>=1.20,<2",
+    # Test-only: InMemorySpanExporter for the OTel span-parentage tests (#89).
+    "opentelemetry-sdk>=1.20,<2",
     "google-re2>=1.0,<2",
     # Test-only since #249: JPEG/WebP embedding splices XMP bytes directly, so
     # Pillow is used only to build image fixtures. <14: bounded-major (#61).
