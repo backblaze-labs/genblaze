@@ -70,6 +70,22 @@ jobs:
         # not an unpinned `npx --yes` fetch.
         run: libs/spec/node_modules/.bin/tsc --noEmit --strict --skipLibCheck libs/spec/ts/genblaze.d.ts
 
+  changelog:
+    if: ${{ github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' }}
+    # Same check `make verify` runs: CHANGELOG.md must equal Changie's merge of
+    # committed waves + fragments. Catches drift on the PR instead of in
+    # release.yml after a tag exists. Fix a failure with `make changelog-merge`.
+    # Uses the runner's Go and Python, like release.yml's changelog-gate; no
+    # module cache, so changie is downloaded (checksum-verified) per run.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make changelog-check
+
   typecheck:
     if: ${{ github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
