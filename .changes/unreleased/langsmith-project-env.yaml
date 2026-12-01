@@ -1,0 +1,6 @@
+component: genblaze-langsmith
+kind: Changed
+body: '`LangSmithTracer` no longer forces the `"default"` project when `project_name`
+  is omitted; the LangSmith SDK now resolves it from `LANGSMITH_PROJECT` or
+  `LANGCHAIN_PROJECT`, then `"default"`. An explicit `project_name` still wins.'
+time: '2026-11-30T00:00:00Z'

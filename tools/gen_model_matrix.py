@@ -69,13 +69,20 @@ def _format_notes(spec: ModelSpec) -> str:
 
 def _render_provider(name: str, cls: type[BaseProvider]) -> str:
     provider = instantiate_with_credential(cls, "matrix-render")
+    registry = provider.models
+    # known() includes family example slugs; items() yields user-registered
+    # specs only, which is empty for family-only connectors.
+    model_ids = registry.known()
+    if not model_ids:
+        return f"### `{name}`\n\n_No built-in catalog; model slugs are passed through._\n"
     rows = [
         f"### `{name}`",
         "",
         "| Model | Modality | Pricing | Allowed params | Notes |",
         "|---|---|---|---|---|",
     ]
-    for model_id, spec in provider.models.items():
+    for model_id in model_ids:
+        spec = registry.get(model_id)
         rows.append(
             f"| `{model_id}` "
             f"| {spec.modality.value if spec.modality else '—'} "
@@ -94,7 +101,9 @@ def render_full_matrix() -> str:
         "# Genblaze model matrix",
         "",
         "Slug, modality, pricing, and allowed-param surface for every model in the",
-        "default registry of every installed connector. Regenerate with:",
+        "default registry of every installed connector. Connectors ship no prices",
+        "since 0.3.0, so Pricing shows `—` unless one does; register your own with",
+        "the recipes in [pricing-recipes.md](pricing-recipes.md). Regenerate with:",
         "",
         "```bash",
         "python tools/gen_model_matrix.py",
@@ -120,6 +129,12 @@ def _splice_into_readme(rendered: str) -> str:
     return f"{pre}{_START_MARKER}\n{rendered}\n{_END_MARKER}{post}"
 
 
+def _display(path: Path) -> Path:
+    """Repo-relative path for messages; absolute when ``--out`` is outside the repo."""
+    resolved = path.resolve()
+    return resolved.relative_to(_REPO_ROOT) if resolved.is_relative_to(_REPO_ROOT) else resolved
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Generate the per-provider model matrix from registered ModelSpecs."
@@ -142,11 +157,11 @@ def main(argv: list[str] | None = None) -> int:
 
     drift = False
     if args.check and args.out.exists() and args.out.read_text() != rendered:
-        print(f"STALE: {args.out.relative_to(_REPO_ROOT)} is out of date.", file=sys.stderr)
+        print(f"STALE: {_display(args.out)} is out of date.", file=sys.stderr)
         drift = True
     elif not args.check:
         args.out.write_text(rendered)
-        print(f"Wrote {args.out.relative_to(_REPO_ROOT)}")
+        print(f"Wrote {_display(args.out)}")
 
     if args.readme:
         new_readme = _splice_into_readme(rendered)

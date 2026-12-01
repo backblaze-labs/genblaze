@@ -70,3 +70,19 @@ def test_import_guard_when_sdk_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "langsmith", None)
     with pytest.raises(ImportError, match="genblaze-langsmith"):
         LangSmithTracer()
+
+
+def test_omitted_project_defers_to_sdk_resolution() -> None:
+    # None lets langsmith.Client resolve LANGSMITH_PROJECT / LANGCHAIN_PROJECT / "default".
+    from genblaze_langsmith.tracer import LangSmithTracer
+
+    client = MagicMock()
+    tracer = LangSmithTracer(client=client)
+
+    Pipeline("ls-env", tracer=tracer).step(_MockProvider(), model="m", prompt="p").run(
+        raise_on_failure=True
+    )
+
+    assert client.create_run.call_count == 2
+    for call in client.create_run.call_args_list:
+        assert call.kwargs["project_name"] is None

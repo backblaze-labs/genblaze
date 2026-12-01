@@ -1,4 +1,4 @@
-<!-- last_verified: 2026-11-18 -->
+<!-- last_verified: 2026-11-30 -->
 # genblaze-langsmith
 
 **[LangSmith](https://www.langchain.com/langsmith) tracer backend for [genblaze](https://github.com/backblaze-labs/genblaze) — AI-pipeline observability for generative media, with every run, step, and asset traced alongside its SHA-256 provenance manifest.**
@@ -10,7 +10,7 @@
 - **End-to-end AI pipeline traces** — every provider call (Veo, Runway, Flux, ElevenLabs, …) appears as a LangSmith span with prompt, model, params, cost, and manifest hash.
 - **Drop-in tracer** — attach to `Pipeline(tracer=…)`; no code changes to providers or steps.
 - **Composable** — wrap with `CompositeTracer` to send to LangSmith + OTel + logs simultaneously.
-- **Project-aware** — traces land in the LangSmith project you pass as `project_name`.
+- **Project-aware** — traces land in `project_name`, or the LangSmith SDK's env-configured project when it is omitted.
 - **Works offline** — tracer no-ops if LangSmith isn't configured; no production risk.
 
 ## Install
@@ -28,14 +28,12 @@ export LANGSMITH_PROJECT="genblaze-prod"
 ```
 
 ```python
-import os
-
 from genblaze_core import Modality, Pipeline
 from genblaze_core.testing import MockVideoProvider
 from genblaze_langsmith import LangSmithTracer
 
-# The langsmith Client reads LANGSMITH_API_KEY; the project must be passed explicitly.
-tracer = LangSmithTracer(project_name=os.environ.get("LANGSMITH_PROJECT", "default"))
+# The LangSmith SDK reads LANGSMITH_API_KEY and LANGSMITH_PROJECT from the environment.
+tracer = LangSmithTracer()
 
 run, manifest = (
     Pipeline("traced-demo", tracer=tracer)
@@ -65,8 +63,7 @@ tracer = CompositeTracer([LangSmithTracer(), OTelTracer(), LoggingTracer()])
 |---|---|
 | `LANGSMITH_API_KEY` | LangSmith API key, read by the `langsmith` Client (or pass `api_key=`) |
 | `LANGSMITH_ENDPOINT` | Override the LangSmith endpoint, read by the `langsmith` Client (optional) |
-
-`LangSmithTracer` does not read `LANGSMITH_PROJECT`. Pass `project_name=` explicitly; it defaults to `"default"`.
+| `LANGSMITH_PROJECT` | Target project when `project_name=` is omitted (the SDK also accepts `LANGCHAIN_PROJECT`); falls back to `"default"` |
 
 ## Documentation
 

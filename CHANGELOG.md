@@ -33,6 +33,12 @@ package versions remain independent of release waves. See [RELEASE.md](RELEASE.m
 - Computed costs no longer carry float noise such as 0.30000000000000004. cost_usd from registry pricing, estimate_cost() and AgentResult.total_cost_usd are rounded to 9 decimal places, preserving sub-micro-dollar per-token rates. Persisted manifests, Parquet rows and canonical hashes are unchanged (#63).
 - ModelRegistry now updates its warning-dedup sets under its lock, so a concurrent fork() cannot copy a set mid-change on free-threaded Python. Document the concurrency guarantee (#58).
 
+### genblaze-langsmith
+
+#### Changed
+
+- `LangSmithTracer` no longer forces the `"default"` project when `project_name` is omitted; the LangSmith SDK now resolves it from `LANGSMITH_PROJECT` or `LANGCHAIN_PROJECT`, then `"default"`. An explicit `project_name` still wins.
+
 ### genblaze-openai
 
 #### Added
@@ -51,6 +57,9 @@ package versions remain independent of release waves. See [RELEASE.md](RELEASE.m
 
 - Generate wave release notes with Changie; require trusted signed tags and closed wave milestones before production publication; bind release candidates to the workflow commit (#354).
 - Release dry runs build and twine-check every package without Python uploads; npm runs with --dry-run. TestPyPI is no longer used (#352).
+#### Fixed
+
+- `tools/gen_model_matrix.py` rendered empty tables for family-based connectors; it now lists family example slugs, notes pass-through connectors, and accepts `--out` outside the repo. `docs/reference/model-matrix.md` is regenerated.
 
 ## [0.8.2] - 2026-11-16
 

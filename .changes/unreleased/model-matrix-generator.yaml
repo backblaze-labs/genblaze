@@ -1,0 +1,6 @@
+component: Internal
+kind: Fixed
+body: '`tools/gen_model_matrix.py` rendered empty tables for family-based connectors;
+  it now lists family example slugs, notes pass-through connectors, and accepts
+  `--out` outside the repo. `docs/reference/model-matrix.md` is regenerated.'
+time: '2026-11-30T00:00:01Z'

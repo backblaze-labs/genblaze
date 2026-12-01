@@ -64,6 +64,8 @@ tracer = LangSmithTracer(project_name="my-gen-pipeline")
 Pipeline("hero", tracer=tracer).step(...).run()
 ```
 
+Omit `project_name` to let the LangSmith SDK pick the project from `LANGSMITH_PROJECT` or `LANGCHAIN_PROJECT`, then `"default"`.
+
 Each pipeline run appears as a `chain` run in LangSmith with step-level child runs for provider calls. Prompts, params, asset URLs, and manifest hashes are captured.
 
 ## Migration from `structured_log=True`

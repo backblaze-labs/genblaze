@@ -2,123 +2,139 @@
 # Genblaze model matrix
 
 Slug, modality, pricing, and allowed-param surface for every model in the
-default registry of every installed connector. Regenerate with:
+default registry of every installed connector. Connectors ship no prices
+since 0.3.0, so Pricing shows `—` unless one does; register your own with
+the recipes in [pricing-recipes.md](pricing-recipes.md). Regenerate with:
 
 ```bash
 python tools/gen_model_matrix.py
 ```
 
+### `assemblyai`
+
+| Model | Modality | Pricing | Allowed params | Notes |
+|---|---|---|---|---|
+| `universal-2` | text | — | _pass-through_ |  |
+| `universal-3-pro` | text | — | _pass-through_ |  |
+
+### `atlascloud`
+
+_No built-in catalog; model slugs are passed through._
+
 ### `decart`
 
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
-| `lucy-2-v2v` | video | $0.0400/asset | _pass-through_ |  |
-| `lucy-dev-i2v` | video | $0.0400/asset | _pass-through_ |  |
-| `lucy-fast-v2v` | video | $0.0400/asset | _pass-through_ |  |
-| `lucy-motion` | video | $0.0400/asset | _pass-through_ |  |
-| `lucy-pro-i2v` | video | $0.0400/asset | _pass-through_ |  |
-| `lucy-pro-t2v` | video | $0.0400/asset | _pass-through_ |  |
-| `lucy-pro-v2v` | video | $0.0400/asset | _pass-through_ |  |
-| `lucy-restyle-v2v` | video | $0.0400/asset | _pass-through_ |  |
+| `lucy-2-v2v` | video | — | _pass-through_ |  |
+| `lucy-dev-i2v` | video | — | _pass-through_ |  |
+| `lucy-fast-v2v` | video | — | _pass-through_ |  |
+| `lucy-motion` | video | — | _pass-through_ |  |
+| `lucy-pro-i2v` | video | — | _pass-through_ |  |
+| `lucy-pro-t2v` | video | — | _pass-through_ |  |
+| `lucy-pro-v2v` | video | — | _pass-through_ |  |
+| `lucy-restyle-v2v` | video | — | _pass-through_ |  |
 
 ### `decart-image`
 
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
-| `lucy-pro-i2i` | image | $0.0200/asset | _pass-through_ |  |
-| `lucy-pro-t2i` | image | $0.0200/asset | _pass-through_ |  |
+| `lucy-pro-i2i` | image | — | _pass-through_ |  |
+| `lucy-pro-t2i` | image | — | _pass-through_ |  |
 
 ### `elevenlabs-sfx`
 
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
-| `eleven_text_to_sound_v2` | audio | $0.1000/s | _pass-through_ |  |
+| `eleven_text_to_sound_v2` | audio | — | _pass-through_ |  |
 
 ### `elevenlabs-tts`
 
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
-| `eleven_flash_v2_5` | audio | varies | _pass-through_ |  |
-| `eleven_multilingual_v2` | audio | varies | _pass-through_ |  |
-| `eleven_turbo_v2_5` | audio | varies | _pass-through_ |  |
-| `eleven_v3` | audio | varies | _pass-through_ |  |
+| `eleven_flash_v2_5` | audio | — | _pass-through_ |  |
+| `eleven_multilingual_v2` | audio | — | _pass-through_ |  |
+| `eleven_turbo_v2_5` | audio | — | _pass-through_ |  |
+| `eleven_v3` | audio | — | _pass-through_ |  |
+
+### `fal`
+
+| Model | Modality | Pricing | Allowed params | Notes |
+|---|---|---|---|---|
+| `fal-ai/flux/dev` | image | — | _pass-through_ |  |
+| `fal-ai/flux/schnell` | image | — | _pass-through_ |  |
+| `fal-ai/stable-audio` | audio | — | _pass-through_ |  |
+| `fal-ai/wan/v2.2-a14b/text-to-video` | video | — | _pass-through_ |  |
 
 ### `gmicloud`
 
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
-| `kling-image2video-v1.5-pro` | video | $0.0980/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url | aliases: `Kling-Image2Video-V1.5-Pro` |
-| `kling-image2video-v1.6-pro` | video | $0.0980/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url | aliases: `Kling-Image2Video-V1.6-Pro` |
-| `kling-image2video-v2.1-master` | video | $0.2800/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url | aliases: `Kling-Image2Video-V2.1-Master` |
-| `kling-text2video-v1.5-pro` | video | $0.0980/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url | aliases: `Kling-Text2Video-V1.5-Pro` |
-| `kling-text2video-v1.6-pro` | video | $0.0980/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url | aliases: `Kling-Text2Video-V1.6-Pro` |
-| `kling-text2video-v2.1-master` | video | $0.2800/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url | ⚠ suspected_dead; aliases: `Kling-Text2Video-V2.1-Master` |
-| `luma-ray-2` | video | $0.2000/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url | aliases: `Luma-Ray-2` |
-| `minimax-hailuo-2.3-fast` | video | $0.0320/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url | ⚠ suspected_dead; aliases: `Minimax-Hailuo-2.3-Fast` |
-| `pixverse-v5.6-i2v` | video | $0.0300/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, quality, resolution, seed, video, video_url |  |
-| `pixverse-v5.6-t2v` | video | $0.0300/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, quality, resolution, seed, video, video_url | aliases: `PixVerse-v5.6` |
-| `pixverse-v5.6-transition` | video | $0.0300/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, quality, resolution, seed, video, video_url |  |
-| `seedance-1-0-pro-250528` | video | $0.3000/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url |  |
-| `seedance-1-0-pro-fast` | video | $0.0220/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url |  |
-| `seedance-2-0-260128` | video | $0.0520/s | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url |  |
-| `sora-2-pro` | video | $0.5000/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url | aliases: `Sora-2-Pro` |
-| `veo3` | video | $0.4000/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url | aliases: `Veo3` |
-| `veo3-fast` | video | $0.1500/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url | ⚠ suspected_dead; aliases: `Veo3-Fast` |
-| `vidu-q1` | video | $0.1000/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url | ⚠ suspected_dead; aliases: `Vidu-Q1` |
-| `wan2.6-i2v` | video | $0.1500/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url | aliases: `Wan-2.6-I2V` |
-| `wan2.6-r2v` | video | $0.1500/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, tail_image_url, video, video_url |  |
-| `wan2.6-t2v` | video | $0.1500/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url | aliases: `Wan-2.6-T2V` |
-| `wan2.7-i2v` | video | $0.1500/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url |  |
-| `wan2.7-t2v` | video | $0.1500/asset | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url |  |
+| `Kling-Image2Video-V2.1-Master` | video | — | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url |  |
+| `Kling-Text2Video-V2.1-Master` | video | — | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url |  |
+| `Veo3` | video | — | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url |  |
+| `Veo3-Fast` | video | — | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, video, video_url |  |
+| `pixverse-v5.6-i2v` | video | — | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, quality, resolution, seed, video, video_url |  |
+| `pixverse-v5.6-t2v` | video | — | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, quality, resolution, seed, video, video_url |  |
+| `pixverse-v5.6-transition` | video | — | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, quality, resolution, seed, video, video_url |  |
+| `seedance-1-0-pro-fast-251015` | video | — | aspect_ratio, cfg_scale, duration, first_frame, image, image_url, last_frame, negative_prompt, prompt, resolution, seed, video, video_url |  |
+| `seedance-2-0-260128` | video | — | aspect_ratio, cfg_scale, duration, first_frame, image, image_url, last_frame, negative_prompt, prompt, resolution, seed, video, video_url |  |
+| `wan2.6-r2v` | video | — | aspect_ratio, cfg_scale, duration, image, image_url, negative_prompt, prompt, resolution, seed, tail_image_url, video, video_url |  |
 
 ### `gmicloud-audio`
 
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
-| `ElevenLabs-TTS-v3` | audio | $0.1000/asset | duration, language, negative_prompt, output_format, prompt, reference_audio, seed, text, voice_id | ⚠ suspected_dead |
-| `Inworld-TTS-1.5-Mini` | audio | $0.0050/asset | duration, language, negative_prompt, output_format, prompt, reference_audio, seed, text, voice_id | ⚠ suspected_dead |
-| `MiniMax-Music-2.5` | audio | $0.1500/asset | duration, duration_seconds, language, lyrics, negative_prompt, output_format, prompt, reference_audio, seed, style_weight, tempo, voice_id | ⚠ suspected_dead |
-| `MiniMax-TTS-Speech-2.6-Turbo` | audio | $0.0600/asset | duration, language, negative_prompt, output_format, prompt, reference_audio, seed, text, voice_id | ⚠ suspected_dead |
-| `MiniMax-Voice-Clone-Speech-2.6-HD` | audio | $0.1000/asset | duration, emotion, language, negative_prompt, output_format, pitch, prompt, reference_audio, seed, similarity, speed, stability, voice_id | ⚠ suspected_dead |
+| `elevenlabs-tts-v3` | audio | — | duration, language, negative_prompt, output_format, prompt, reference_audio, seed, text, voice_id |  |
+| `inworld-tts-1.5-mini` | audio | — | duration, language, negative_prompt, output_format, prompt, reference_audio, seed, text, voice_id |  |
+| `minimax-audio-voice-clone-speech-2.6-hd` | audio | — | duration, emotion, language, negative_prompt, output_format, pitch, prompt, reference_audio, seed, similarity, speed, stability, voice_id |  |
+| `minimax-music-2.5` | audio | — | duration, duration_seconds, language, lyrics, negative_prompt, output_format, prompt, reference_audio, seed, style_weight, tempo, voice_id |  |
+| `minimax-tts-speech-2.6-turbo` | audio | — | duration, language, negative_prompt, output_format, prompt, reference_audio, seed, text, voice_id |  |
 
 ### `gmicloud-image`
 
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
-| `bria-eraser` | image | $0.0200/asset | aspect_ratio, denoise, image, image_url, mask, mask_url, negative_prompt, number_of_images, prompt, resolution, seed, strength |  |
-| `bria-fibo-image-blend` | image | $0.0200/asset | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed | aliases: `Bria-Blending` |
-| `bria-fibo-relight` | image | $0.0200/asset | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed | aliases: `Bria-Relighting` |
-| `bria-fibo-restore` | image | $0.0200/asset | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed | aliases: `Bria-Restoration` |
-| `bria-genfill` | image | $0.0200/asset | aspect_ratio, denoise, image, image_url, mask, mask_url, negative_prompt, number_of_images, prompt, resolution, seed, strength |  |
-| `flux-kontext-pro` | image | $0.0500/asset | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed | aliases: `FLUX-Kontext-Pro` |
-| `gemini-2.5-flash-image` | image | $0.0390/asset | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed | aliases: `Gemini-2.5-Flash-Image` |
-| `reve-create-20250915` | image | $0.0070/asset | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed |  |
-| `reve-edit-20250915` | image | $0.0070/asset | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed, strength |  |
-| `reve-edit-fast-20251030` | image | $0.0070/asset | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed, strength | aliases: `Reve-Edit-Fast` |
-| `reve-remix-20250915` | image | $0.0070/asset | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed, strength |  |
-| `reve-remix-fast-20251030` | image | $0.0070/asset | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed, strength |  |
-| `seededit-3-0-i2i-250628` | image | $0.0300/asset | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed, strength | aliases: `Seededit` |
-| `seedream-5.0-lite` | image | $0.0350/asset | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed | aliases: `Seedream-5.0-Lite` |
+| `bria-eraser` | image | — | aspect_ratio, denoise, image, image_url, mask, mask_url, negative_prompt, number_of_images, prompt, resolution, seed, strength |  |
+| `bria-genfill` | image | — | aspect_ratio, denoise, image, image_url, mask, mask_url, negative_prompt, number_of_images, prompt, resolution, seed, strength |  |
+| `gpt-image-2-edit` | image | — | image, image_url, prompt |  |
+| `reve-edit-20250915` | image | — | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed, strength |  |
+| `reve-edit-fast-20251030` | image | — | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed, strength |  |
+| `reve-remix-20250915` | image | — | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed, strength |  |
+| `reve-remix-fast-20251030` | image | — | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed, strength |  |
+| `seededit-3-0-i2i-250628` | image | — | aspect_ratio, image, image_url, negative_prompt, number_of_images, prompt, resolution, seed, strength |  |
+
+### `google-gemini-image`
+
+| Model | Modality | Pricing | Allowed params | Notes |
+|---|---|---|---|---|
+| `gemini-2.5-flash-image` | image | — | _pass-through_ |  |
+| `gemini-3.1-flash-image` | image | — | _pass-through_ |  |
 
 ### `google-imagen`
 
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
-| `imagen-3.0-fast-generate-001` | image | $0.0200/asset | _pass-through_ |  |
-| `imagen-3.0-generate-002` | image | $0.0400/asset | _pass-through_ |  |
+| `imagen-4.0-fast-generate-001` | image | — | _pass-through_ |  |
+| `imagen-4.0-generate-001` | image | — | _pass-through_ |  |
 
 ### `google-veo`
 
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
-| `veo-2.0-generate-001` | video | $1.4000/asset | _pass-through_ |  |
-| `veo-3.0-fast-generate-001` | video | $1.0000/asset | _pass-through_ |  |
-| `veo-3.0-generate-001` | video | $2.0000/asset | _pass-through_ |  |
+| `veo-2.0-generate-001` | video | — | _pass-through_ |  |
+| `veo-3.0-fast-generate-001` | video | — | _pass-through_ |  |
+| `veo-3.0-generate-001` | video | — | _pass-through_ |  |
 
-### `lmnt`
+### `hume-tts`
 
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
+| `octave-1` | audio | — | _pass-through_ |  |
+| `octave-2` | audio | — | _pass-through_ |  |
+
+### `lmnt`
+
+_No built-in catalog; model slugs are passed through._
 
 ### `luma`
 
@@ -132,8 +148,12 @@ python tools/gen_model_matrix.py
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
 | `nvidia/fugatto` | audio | — | _pass-through_ |  |
+| `nvidia/magpie-tts-multilingual` | audio | — | _pass-through_ |  |
 | `nvidia/maxine-voice-font` | audio | — | _pass-through_ |  |
-| `nvidia/riva-tts` | audio | — | _pass-through_ |  |
+
+### `nvidia-chat`
+
+_No built-in catalog; model slugs are passed through._
 
 ### `nvidia-image`
 
@@ -159,12 +179,12 @@ python tools/gen_model_matrix.py
 
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
-| `dall-e-2` | — | $0.0200/asset | _pass-through_ |  |
-| `dall-e-3` | — | $0.0400/asset | _pass-through_ |  |
-| `gpt-image-1` | — | varies | _pass-through_ |  |
-| `gpt-image-1-mini` | — | varies | _pass-through_ |  |
-| `gpt-image-1.5` | — | varies | _pass-through_ |  |
-| `gpt-image-2` | — | — | _pass-through_ |  |
+| `dall-e-2` | image | — | _pass-through_ |  |
+| `dall-e-3` | image | — | _pass-through_ |  |
+| `gpt-image-1` | image | — | _pass-through_ |  |
+| `gpt-image-1-mini` | image | — | _pass-through_ |  |
+| `gpt-image-1.5` | image | — | _pass-through_ |  |
+| `gpt-image-2` | image | — | _pass-through_ |  |
 
 ### `openai-sora`
 
@@ -177,24 +197,23 @@ python tools/gen_model_matrix.py
 
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
-| `gpt-4o-mini-tts` | audio | varies | _pass-through_ |  |
-| `tts-1` | audio | varies | _pass-through_ |  |
-| `tts-1-hd` | audio | varies | _pass-through_ |  |
+| `gpt-4o-mini-tts` | audio | — | _pass-through_ |  |
+| `tts-1` | audio | — | _pass-through_ |  |
+| `tts-1-hd` | audio | — | _pass-through_ |  |
 
 ### `replicate`
 
-| Model | Modality | Pricing | Allowed params | Notes |
-|---|---|---|---|---|
+_No built-in catalog; model slugs are passed through._
 
 ### `runway`
 
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
-| `gen3a_turbo` | video | varies | _pass-through_ |  |
-| `gen4_turbo` | video | varies | _pass-through_ |  |
+| `gen3a_turbo` | video | — | _pass-through_ |  |
+| `gen4_turbo` | video | — | _pass-through_ |  |
 
 ### `stability-audio`
 
 | Model | Modality | Pricing | Allowed params | Notes |
 |---|---|---|---|---|
-| `stable-audio-2.5` | audio | $0.0100/s | _pass-through_ |  |
+| `stable-audio-2.5` | audio | — | _pass-through_ |  |
