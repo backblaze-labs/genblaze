@@ -11,6 +11,7 @@ components:
   - 'genblaze'
   - 'genblaze-core'
   - 'genblaze-cli'
+  - 'genblaze-anex'
   - 'genblaze-assemblyai'
   - 'genblaze-atlascloudai'
   - 'genblaze-decart'
