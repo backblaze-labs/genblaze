@@ -47,7 +47,7 @@ Pipeline("my-pipe", tracer=tracer).step(...).run()
 
 - **NoOpTracer** — default; zero cost
 - **LoggingTracer(logger=StructuredLogger)** — emits JSON events via the structured logger
-- **OTelTracer(tracer_name)** — creates OpenTelemetry spans for run + step boundaries; requires `opentelemetry-api` installed
+- **OTelTracer(tracer_name)** — creates OpenTelemetry spans for run + step boundaries; requires `opentelemetry-api` installed. The run span parents to the caller's current span. Step spans nest under the run span, and the provider's per-invocation span (`<provider>/<model>`, one per model tried; retries share it) nests under its step span. If a fallback model ran, the step span records it as `genblaze.final_model`. Without a caller span, each run (including each `abatch_run` item) is its own trace; under a caller span, `batch_run` and `abatch_run` runs join the caller's trace as sibling subtrees. Work outside a step, such as pre-moderation and sink writes, is not part of the run's trace. Run and step spans come from the `tracer_name` instrumentation scope (default `genblaze`); provider spans always use the `genblaze` scope, so a custom `tracer_name` shows two scopes. With only `opentelemetry-api` installed, no span is made current, so a propagated parent context stays intact.
 - **CompositeTracer([...])** — fan-out to multiple tracers, isolates failures
 
 ## LangSmith integration

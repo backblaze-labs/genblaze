@@ -32,6 +32,16 @@ package versions remain independent of release waves. See [RELEASE.md](RELEASE.m
   fail before discovery; explicit provider maps remain authoritative (#67).
 - Computed costs no longer carry float noise such as 0.30000000000000004. cost_usd from registry pricing, estimate_cost() and AgentResult.total_cost_usd are rounded to 9 decimal places, preserving sub-micro-dollar per-token rates. Persisted manifests, Parquet rows and canonical hashes are unchanged (#63).
 - ModelRegistry now updates its warning-dedup sets under its lock, so a concurrent fork() cannot copy a set mid-change on free-threaded Python. Document the concurrency guarantee (#58).
+- `OTelTracer` step spans now nest under their run span, and the provider's
+  per-invocation span (one per model tried) nests under its step span; a run
+  started inside an existing span joins that trace, and `batch_run` /
+  `abatch_run` runs become sibling subtrees of it. Work outside a step
+  (pre-moderation, sink writes) is not part of the run's trace. A step span
+  now ends when a fallback model is used and records it as
+  `genblaze.final_model`. With only `opentelemetry-api` installed, a
+  propagated parent context is left untouched. `CompositeTracer` now fires
+  `on_step_end` and `on_run_end` in reverse (LIFO) order so
+  context-attaching tracers unwind cleanly (#89).
 
 ### genblaze-openai
 

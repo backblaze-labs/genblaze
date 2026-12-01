@@ -157,6 +157,17 @@ class LoggingTracer(Tracer):
 class OTelTracer(Tracer):
     """OpenTelemetry tracer — creates real spans for runs and steps.
 
+    The run span parents to the caller's current span (if any), and step
+    spans parent explicitly to their run span. The run span is never made
+    current: the Pipeline emits ``on_run_start`` before its ``try:``, so a
+    failure in between would skip ``on_run_end`` and leak an attached context.
+    Work outside a step (pre-moderation, sink writes) is therefore not in the
+    run's trace. Each step span is made current
+    between ``on_step_start`` and ``on_step_end`` (the Pipeline calls both
+    from the same frame, thread and task), so the provider's ``StepSpan`` and
+    any instrumented HTTP client nest under it. Concurrent runs and steps live
+    in separate contextvars contexts and never see each other's spans.
+
     Requires the ``opentelemetry-api`` package to be installed. If not
     available, degrades silently to a no-op.
     """
@@ -170,7 +181,12 @@ class OTelTracer(Tracer):
         except ImportError:
             _trace_logger.debug("OpenTelemetry not installed — OTelTracer is a no-op")
         self._run_spans: dict[str, Any] = {}
+        # step_id -> span, for progress events.
         self._step_spans: dict[str, Any] = {}
+        # (run_id, step_index) -> (step_id, start model, context token or None).
+        # Keyed by index, not step_id: a fallback model hands on_step_end a
+        # Step with a new id.
+        self._step_scopes: dict[tuple[str, int], tuple[str, str, Any]] = {}
 
     def on_run_start(
         self,
@@ -201,13 +217,35 @@ class OTelTracer(Tracer):
     ) -> None:
         if self._tracer is None:
             return
-        span = self._tracer.start_span(f"step:{step.provider}/{step.model}")
+        from opentelemetry import context, trace
+
+        # A repeated start for the same step slot would orphan the earlier
+        # span and its token; close it out before overwriting.
+        stale = self._step_scopes.pop((run_id, step_index), None)
+        if stale is not None:
+            stale_id, _, stale_token = stale
+            if stale_token is not None:
+                context.detach(stale_token)
+            stale_span = self._step_spans.pop(stale_id, None)
+            if stale_span is not None:
+                stale_span.end()
+
+        run_span = self._run_spans.get(run_id)
+        # Unknown run (hooks driven outside Pipeline): parent to the current span.
+        parent = trace.set_span_in_context(run_span) if run_span is not None else None
+        span = self._tracer.start_span(f"step:{step.provider}/{step.model}", context=parent)
         span.set_attribute("genblaze.run_id", run_id)
         span.set_attribute("genblaze.step_id", step.step_id)
         span.set_attribute("genblaze.step_index", step_index)
         span.set_attribute("genblaze.provider", step.provider or "")
         span.set_attribute("genblaze.model", step.model)
         self._step_spans[step.step_id] = span
+        # API-only installs yield INVALID_SPAN; attaching it would hide a
+        # propagated parent, so only valid spans become current.
+        token = None
+        if span.get_span_context().is_valid:
+            token = context.attach(trace.set_span_in_context(span))
+        self._step_scopes[(run_id, step_index)] = (step.step_id, step.model, token)
 
     def on_event(self, event: StreamEvent) -> None:
         # Attach progress ticks to the current step span as events.
@@ -231,10 +269,20 @@ class OTelTracer(Tracer):
         duration_ms: float,
         step_index: int,
     ) -> None:
-        span = self._step_spans.pop(step.step_id, None)
-        if span is None:
+        scope = self._step_scopes.pop((run_id, step_index), None)
+        if scope is None:
             return
+        step_id, start_model, token = scope
+        span = self._step_spans.pop(step_id)
+        if token is not None:
+            from opentelemetry import context
+
+            # Detach first so the context is restored even if an attribute write fails.
+            context.detach(token)
         span.set_attribute("genblaze.duration_ms", duration_ms)
+        # The span name carries the requested model; record the one that ran.
+        if step.model != start_model:
+            span.set_attribute("genblaze.final_model", step.model)
         span.set_attribute("genblaze.status", str(step.status))
         if step.cost_usd is not None:
             span.set_attribute("genblaze.cost_usd", step.cost_usd)
@@ -260,14 +308,15 @@ class CompositeTracer(Tracer):
     """Fan-out tracer — forwards every hook to all wrapped tracers.
 
     Exceptions from any child tracer are caught and logged; remaining
-    tracers continue to receive events.
+    tracers continue to receive events. End hooks run in reverse order so
+    tracers that attach context (e.g. ``OTelTracer``) detach LIFO.
     """
 
     def __init__(self, tracers: list[Tracer]) -> None:
         self._tracers = list(tracers)
 
-    def _fanout(self, method: str, *args: Any, **kwargs: Any) -> None:
-        for t in self._tracers:
+    def _fanout(self, method: str, *args: Any, reverse: bool = False, **kwargs: Any) -> None:
+        for t in reversed(self._tracers) if reverse else self._tracers:
             safe_call(t, method, *args, **kwargs)
 
     def on_run_start(self, *args: Any, **kwargs: Any) -> None:
@@ -280,10 +329,10 @@ class CompositeTracer(Tracer):
         self._fanout("on_event", *args, **kwargs)
 
     def on_step_end(self, *args: Any, **kwargs: Any) -> None:
-        self._fanout("on_step_end", *args, **kwargs)
+        self._fanout("on_step_end", *args, reverse=True, **kwargs)
 
     def on_run_end(self, *args: Any, **kwargs: Any) -> None:
-        self._fanout("on_run_end", *args, **kwargs)
+        self._fanout("on_run_end", *args, reverse=True, **kwargs)
 
 
 def safe_call(tracer: Tracer, method: str, *args: Any, **kwargs: Any) -> None:
