@@ -24,12 +24,15 @@ on:
         required: false
         default: ""
 
-# A half-shipped release is worse than a delayed one. Serialize concurrent
-# releases on the same tag, but don't cancel an in-flight publish — a job
-# interrupted between two `pypi-publish` calls would leave PyPI partially
-# updated and the umbrella unable to resolve its connector pins.
+# A half-shipped release is worse than a delayed one. Every production run
+# (release event, or dispatch from the tag or main) shares one lock so two
+# runs can't race the npm view-then-publish step, and an in-flight publish is
+# never cancelled — a job interrupted between two `pypi-publish` calls would
+# leave PyPI partially updated. Dry runs get a unique group so they can't
+# replace a pending production run. GitHub still lets a third production
+# trigger replace a second one that is pending; re-run it if that happens.
 concurrency:
-  group: release-${{ github.event.release.tag_name || github.run_id }}
+  group: release-${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && github.run_id || 'production' }}
   cancel-in-progress: false
 
 # Default permissions are least-privilege (read-only). Jobs that actually
@@ -108,8 +111,10 @@ jobs:
           python "$policy_dir/tools/release_gate.py" --plan --repo-root candidate
 
   changelog-gate:
-    # Generated notes must match committed fragments/history, and a release
-    # candidate must have no unbatched fragments, including on dry runs.
+    # Generated notes must match committed fragments/history. Production also
+    # requires every fragment batched; dry runs skip that so builds can be
+    # validated mid-wave. Mode comes from workflow inputs, not candidate
+    # outputs, and anything but a literal "true" fails closed to production.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: [validate-version]
@@ -118,8 +123,15 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Verify generated notes and require all fragments batched
-        run: make changelog-release-check
+      - name: Verify generated notes (production also requires all fragments batched)
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+        run: |
+          if [ "${DRY_RUN:-}" = "true" ]; then
+            make changelog-check
+          else
+            make changelog-release-check
+          fi
 
   release-smoke:
     # Build every wheel, install local genblaze wheels while keeping PyPI
@@ -328,12 +340,12 @@ jobs:
   # because @genblaze/spec has no dependency on any Python package.
   #
   # Split in two (see #270): build-npm-types does the npm install +
-  # code-generation in a low-privilege job (no id-token), and publish-npm
-  # — which holds `id-token: write` for npm provenance — only downloads the
-  # already-verified artifact and calls `npm publish`. No npm install or
-  # execution of third-party code happens in the privileged job, so a
-  # compromised transitive dependency of the type generator can never reach
-  # the OIDC token.
+  # code-generation in a low-privilege job (no id-token) as a drift gate, and
+  # publish-npm — which holds `id-token: write` for npm provenance — publishes
+  # the committed types from its own `github.sha` checkout. No npm install or
+  # execution of third-party code happens in the privileged job, and nothing
+  # the type generator produces is handed to it, so a compromised transitive
+  # dependency can neither reach the OIDC token nor alter the tarball.
   # ─────────────────────────────────────────────────────────────────────
 
   build-npm-types:
@@ -349,7 +361,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # zizmor: ignore[cache-poisoning] (this job's output artifact feeds the id-token publish job — no cache: input, nothing to poison); v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # zizmor: ignore[cache-poisoning] (this job gates the id-token publish job — no cache: input, nothing to poison); v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
@@ -367,11 +379,6 @@ jobs:
             echo "::error::libs/spec/ts/ is stale. Run 'make ts-types' locally and commit before tagging a release."
             exit 1
           fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: genblaze-spec-types
-          path: libs/spec/ts/genblaze.d.ts
-          retention-days: 1
 
   publish-npm:
     runs-on: ubuntu-latest
@@ -398,14 +405,6 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
-      - name: Download verified TS types
-        # No npm install and no code generation happens in this job — the
-        # types were already regenerated and drift-checked by
-        # build-npm-types, which holds no publish credentials.
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: genblaze-spec-types
-          path: libs/spec/ts/
       - name: Check if @genblaze/spec version is already published
         # Idempotent guard: npm publish hard-fails on duplicate versions
         # (no skip-existing equivalent). Pre-check via `npm view` so a

@@ -201,20 +201,14 @@ Triggered two ways:
    git -c gpg.format=ssh -c user.signingkey=/path/to/signing-key tag -s v0.3.0 -m "Release 0.3.0"
    git push origin v0.3.0
    ```
-2. Create a GitHub Release on that tag. Paste the CHANGELOG slice for
-   this version as the body — **do not** use `gh release create --notes-from-tag`;
-   it repeats the annotated tag's one-line message (`Release 0.3.0`) instead of
-   the CHANGELOG content, which is how v0.5.0 and v0.6.0 originally shipped
-   with just the tag message as their entire body (#250). Extract the slice
-   and pass it via `--notes-file`:
+2. Create a GitHub Release on the pushed tag (`--verify-tag` fails if it
+   isn't on the remote yet), using the batched wave file as the body. **Do not**
+   use `--notes-from-tag`; it repeats the annotated tag's one-line message
+   instead of the notes, which is how v0.5.0 and v0.6.0 originally shipped
+   (#250). Run `gh` with your own credentials: a Release created with a
+   workflow's `GITHUB_TOKEN` does not fire `release: published`.
    ```bash
-   awk '/^## \[0.3.0\]/{p=1} p&&/^## \[/&&!/^## \[0.3.0\]/{exit} p' CHANGELOG.md \
-     > /tmp/release-notes-0.3.0.md
-   if test -s /tmp/release-notes-0.3.0.md; then
-     gh release create v0.3.0 --verify-tag --title "0.3.0" --notes-file /tmp/release-notes-0.3.0.md
-   else
-     echo "empty slice — check the wave heading; release NOT created" >&2
-   fi
+   gh release create v0.3.0 --verify-tag --title 0.3.0 --notes-file .changes/v0.3.0.md
    ```
 3. Publishing the Release fires the `Release` workflow.
 
@@ -245,11 +239,16 @@ Notes on the graph:
   dep), but `install-verify` waits for both `publish-meta` and
   `publish-npm` before declaring the wave released.
 
+* Production runs share one concurrency group and never cancel an in-flight
+  publish, so a Release event and a production dispatch for the same wave
+  run one after the other. Dry runs are never queued behind them.
 * **`validate-version`** — reads the canonical wave name from the
   latest version file in `.changes/`, rendered into `CHANGELOG.md`, enforces `tag ==
   "v$wave"` on `release` trigger, and emits the wave name +
   per-package versions + `dry_run` flag to every downstream job.
-* **`changelog-gate`** — fails if `[Unreleased]` still has entries.
+* **`changelog-gate`** — fails if `CHANGELOG.md` differs from Changie's
+  merge of committed waves and fragments, or, on production runs, if any
+  fragment in `.changes/unreleased/` is still unbatched.
 * **`release-smoke`** — runs `make release-smoke`: builds every wheel,
   installs local genblaze wheels while leaving public PyPI enabled for
   transitive dependencies, then imports every connector. Catches version-pin
@@ -279,8 +278,9 @@ Notes on the graph:
   `[project.optional-dependencies]` block references connector packages
   by version constraint, and pip needs those targets to already be on
   PyPI to resolve `pip install "genblaze[all]"`.
-* **`publish-npm`** — independent of the PyPI graph. Publishes
-  `@genblaze/spec` with sigstore provenance.
+* **`publish-npm`** — independent of the PyPI graph. Publishes the
+  committed `@genblaze/spec` types from the release commit with sigstore
+  provenance, after `build-npm-types` proves regenerating them is a no-op.
 * **`install-verify`** — installs `genblaze[all]==$version` from public
   PyPI in a fresh venv and runs `tools/release_import_smoke.py`, which
   imports the umbrella, core, s3, and every connector in `genblaze[all]`.
@@ -300,13 +300,15 @@ workflow":
   package, skip all Python uploads, and run npm publish with `--dry-run`.
   No registry changes and no TestPyPI configuration are needed. Production
   dispatches require explicit `dry_run=false` and the signed-tag/milestone gates.
+  Dry runs check generated notes but allow unbatched fragments, so they can
+  validate builds mid-wave; production still requires a batched wave.
 * Select the candidate branch or tag with the **Run workflow** branch selector
   or `gh workflow run --ref`. Every candidate checkout uses the immutable
   workflow event commit (`github.sha`).
 * **`ref`** — optional assertion of that selected branch/tag, its full Git ref,
   or its exact commit SHA. A different value fails validation; it cannot select
   code from another commit. Production dispatches must select the signed release
-  tag itself.
+  tag, or `main` while its HEAD is the tagged commit.
 
 Dry runs are the recommended way to:
 

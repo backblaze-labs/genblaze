@@ -88,6 +88,39 @@ def test_upload_guards_do_not_trust_candidate_mode_outputs():
     assert "outputs.dry_run" not in npm["environment"]
 
 
+def test_production_runs_share_one_lock_and_dry_runs_never_queue_behind_it():
+    # A release event and a production dispatch (tag or main) for the same wave
+    # must serialize, or both race the npm view-then-publish step. Dry runs get
+    # a unique group so they can never replace a pending production run.
+    concurrency = workflow()["concurrency"]
+    assert concurrency["group"] == (
+        "release-${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) "
+        "&& github.run_id || 'production' }}"
+    )
+    assert concurrency["cancel-in-progress"] is False
+
+
+def test_npm_publishes_committed_types_not_a_build_artifact():
+    jobs = workflow()["jobs"]
+    for name in ["build-npm-types", "publish-npm"]:
+        for step in jobs[name]["steps"]:
+            uses = str(step.get("uses", ""))
+            assert not uses.startswith(("actions/upload-artifact@", "actions/download-artifact@"))
+    # The drift gate still blocks publishing when regenerated types differ.
+    assert "build-npm-types" in jobs["publish-npm"]["needs"]
+    npm = jobs["publish-npm"]
+    assert npm["env"]["NPM_CONFIG_IGNORE_SCRIPTS"] == "true"
+    checkout = npm["steps"][0]
+    assert checkout["with"] == {"ref": "${{ github.sha }}", "persist-credentials": False}
+
+
+def test_changelog_gate_mode_comes_from_workflow_inputs():
+    step = workflow()["jobs"]["changelog-gate"]["steps"][-1]
+    assert step["env"]["DRY_RUN"] == (
+        "${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}"
+    )
+
+
 def test_policy_selection_runs_trusted_main_code_for_production(tmp_path):
     import json
     import os
@@ -209,27 +242,64 @@ def test_mode_expressions_pin_production_and_preview_outcomes():
     assert "INPUT_VALIDATION_ONLY" not in gate["env"]
 
 
-def test_midwave_gate_commands_fail_and_block_every_publish_job(tmp_path):
-    """Run the workflow's real gate commands with fixed published metadata."""
-    import os
+def pending_fragment_repo(root):
+    """Copy the Changie inputs into ``root`` with one unbatched fragment."""
     import shutil
     import subprocess
     import sys
+
+    shutil.copytree(ROOT / ".changes", root / ".changes")
+    for name in [".changie.yaml", "CHANGELOG.md", "Makefile"]:
+        shutil.copy(ROOT / name, root)
+    (root / "tools").mkdir()
+    shutil.copy(ROOT / "tools/changelog.py", root / "tools")
+    (root / ".changes/unreleased/_regression.yaml").write_text(
+        "component: Internal\nkind: Fixed\nbody: Pending regression fixture\n"
+        "time: 2026-11-18T00:00:00Z\n"
+    )
+    subprocess.run([sys.executable, "tools/changelog.py", "merge"], cwd=root, check=True)
+
+
+def gate_env(dry_run):
+    import os
+    import sys
+
+    env = dict(os.environ, PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"])
+    # A developer's exported DRY_RUN must not leak into the production case.
+    env.pop("DRY_RUN", None)
+    if dry_run is not None:
+        env["DRY_RUN"] = dry_run
+    return env
+
+
+def test_dry_run_changelog_gate_checks_notes_without_requiring_a_batch(tmp_path):
+    import subprocess
+
+    pending_fragment_repo(tmp_path)
+    command = workflow()["jobs"]["changelog-gate"]["steps"][-1]["run"]
+    result = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", command],
+        cwd=tmp_path,
+        env=gate_env("true"),
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Changie notes are current" in result.stdout
+
+
+# Anything but the literal "true" the workflow expression emits is production.
+@pytest.mark.parametrize("dry_run", [None, "false", "TRUE", "1"])
+def test_midwave_gate_commands_fail_and_block_every_publish_job(tmp_path, dry_run):
+    """Run the workflow's real gate commands with fixed published metadata."""
+    import shutil
+    import subprocess
     import tomllib
 
     import check_pin_parity
 
-    shutil.copytree(ROOT / ".changes", tmp_path / ".changes")
-    for name in [".changie.yaml", "CHANGELOG.md", "Makefile"]:
-        shutil.copy(ROOT / name, tmp_path)
-    (tmp_path / "tools").mkdir()
-    for name in ["changelog.py", "check_pin_parity.py"]:
-        shutil.copy(ROOT / "tools" / name, tmp_path / "tools" / name)
-    (tmp_path / ".changes/unreleased/_regression.yaml").write_text(
-        "component: Internal\nkind: Fixed\nbody: Pending regression fixture\n"
-        "time: 2026-11-18T00:00:00Z\n"
-    )
-    subprocess.run([sys.executable, "tools/changelog.py", "merge"], cwd=tmp_path, check=True)
+    pending_fragment_repo(tmp_path)
+    shutil.copy(ROOT / "tools/check_pin_parity.py", tmp_path / "tools")
     for folder in check_pin_parity.PACKAGES:
         original = tomllib.loads((ROOT / folder / "pyproject.toml").read_text())["project"]
         manifest = tmp_path / folder / "pyproject.toml"
@@ -249,11 +319,7 @@ def test_midwave_gate_commands_fail_and_block_every_publish_job(tmp_path):
         "    return io.BytesIO(json.dumps({'info': {'requires_dist': deps}}).encode())\n"
         "urllib.request.urlopen=metadata\n"
     )
-    env = dict(
-        os.environ,
-        PYTHONPATH=str(transport),
-        PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
-    )
+    env = dict(gate_env(dry_run), PYTHONPATH=str(transport))
     jobs = workflow()["jobs"]
     outcomes = {"validate-version": "success", "release-smoke": "success"}
     for name, diagnostic in [
