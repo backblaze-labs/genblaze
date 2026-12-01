@@ -1,6 +1,6 @@
-"""Shared lazy ``google.genai.Client`` construction — Veo / Imagen / Gemini-image.
+"""Shared lazy ``google.genai.Client`` construction — Veo / Omni / Imagen / Gemini-image.
 
-All three providers support the same two auth modes (Gemini API key or
+Veo, Imagen and Gemini-image support the same two auth modes (Gemini API key or
 Vertex AI ``project``/``location``) and the same family-probe forwarding
 contract (``_invoke_family_probe`` hands the lazily-built client to
 whichever ``FamilyProbe`` the matched ``ModelFamily`` carries). Before this

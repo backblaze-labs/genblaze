@@ -1,4 +1,11 @@
-<!-- last_verified: 2026-09-21 -->
+---
+type: Library
+title: "Provider System"
+description: Provider base classes, lifecycle, capabilities, pricing hooks and discovery support levels for connectors.
+status: stable
+stale_after: 2027-02-17T00:00:00Z
+owner: "@jeronimodeleon"
+---
 # Feature: Provider System
 
 ## Purpose
@@ -117,13 +124,13 @@ gates against.
 Connectors as of 0.3.0:
 
 - `NATIVE`: OpenAI (TTS / DALL-E / Sora), ElevenLabs TTS, Replicate, NVIDIA chat
-- `PARTIAL`: NVIDIA generative endpoints (audio / video / image), GMICloud, Google (`VeoProvider` / `ImagenProvider` / `GeminiImageProvider`)
+- `PARTIAL`: NVIDIA generative endpoints (audio / video / image), GMICloud, Google (`VeoProvider` / `GeminiOmniVideoProvider` / `ImagenProvider` / `GeminiImageProvider`)
 - `NONE`: Decart, Runway, Luma, Stability-Audio, ElevenLabs SFX, LMNT, Hume, AssemblyAI
 
 ## Error Deduplication
 Each connector family shares a single error mapper module:
 - `genblaze_openai._errors.map_openai_error` (DALL-E, Sora, TTS)
-- `genblaze_google._errors.map_google_error` (`VeoProvider`, `ImagenProvider`, `GeminiImageProvider`)
+- `genblaze_google._errors.map_google_error` (`VeoProvider`, `GeminiOmniVideoProvider`, `ImagenProvider`, `GeminiImageProvider`)
 - `genblaze_elevenlabs._errors.map_elevenlabs_error` (TTS, SFX)
 - `genblaze_gmicloud._errors.map_gmicloud_error` (Kling video)
 

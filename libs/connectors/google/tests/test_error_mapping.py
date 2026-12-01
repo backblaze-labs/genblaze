@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from genblaze_core.models.enums import ProviderErrorCode
 from genblaze_google._errors import map_google_error
 
@@ -50,3 +51,25 @@ def test_auth_failure():
 
 def test_unknown_fallback():
     assert map_google_error(Exception("mystery failure")) == ProviderErrorCode.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        # google-genai's Interactions client raises its own exception family
+        # (google.genai._interactions._exceptions) with these messages.
+        ("Request timed out.", ProviderErrorCode.TIMEOUT),
+        ("Connection error.", ProviderErrorCode.TIMEOUT),
+        ("Error code: 502", ProviderErrorCode.SERVER_ERROR),
+        ("Error code: 503", ProviderErrorCode.SERVER_ERROR),
+        ("Error code: 504", ProviderErrorCode.SERVER_ERROR),
+    ],
+)
+def test_transient_interactions_errors_are_retryable(message, expected):
+    assert map_google_error(Exception(message)) == expected
+
+
+@pytest.mark.parametrize("message", ["used 5030 tokens", "file id 15029", "offset 2500"])
+def test_status_digits_inside_other_numbers_are_not_server_errors(message):
+    """A 5xx code must stand alone; ids and counts that contain one stay UNKNOWN."""
+    assert map_google_error(Exception(message)) == ProviderErrorCode.UNKNOWN

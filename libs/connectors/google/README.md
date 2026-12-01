@@ -1,7 +1,7 @@
-<!-- last_verified: 2026-11-18 -->
+<!-- last_verified: 2026-11-30 -->
 # genblaze-google
 
-**Google provider adapters for [genblaze](https://github.com/backblaze-labs/genblaze) — [Veo](https://deepmind.google/technologies/veo/) text-to-video and Imagen/Gemini text-to-image — with SHA-256 provenance manifests on every output.**
+**Google provider adapters for [genblaze](https://github.com/backblaze-labs/genblaze) — [Veo](https://deepmind.google/technologies/veo/) and Gemini Omni text-to-video, and Imagen/Gemini text-to-image — with SHA-256 provenance manifests on every output.**
 
 `genblaze-google` wraps Google's generative media models (Veo 2, Veo 3, Imagen 4, Gemini-native image) as genblaze providers via the unified `google-genai` SDK. Works with both Gemini API keys and Google Cloud Vertex AI authentication. Compose Veo/Imagen/Gemini-image calls into multi-step AI pipelines, persist outputs to [Backblaze B2](https://www.backblaze.com/cloud-storage?utm_source=github&utm_medium=referral&utm_campaign=ai_artifacts&utm_content=genblaze) or any S3-compatible store, and emit a tamper-evident provenance manifest for every run.
 
@@ -19,11 +19,12 @@
 
 | Provider class | Modality | Models |
 |---|---|---|
+| `GeminiOmniVideoProvider` | video | `gemini-omni-1.2-flash` (with audio, 3-15 s) — Gemini API only, text-to-video |
 | `VeoProvider` | video | `veo-3.0-generate-001` (with audio), `veo-3.0-fast-generate-001`, `veo-2.0-generate-001` |
 | `ImagenProvider` | image | `imagen-4.0-generate-001`, `imagen-4.0-fast-generate-001` — catalog-listed but entitlement-gated for new Gemini API keys (see caveat below) |
 | `GeminiImageProvider` | image | `gemini-2.5-flash-image`, `gemini-3.1-flash-image` — no entitlement gate; works on a freshly created key |
 
-Each is registered via entry points (`google-veo`, `google-imagen`, `google-gemini-image`).
+Each is registered via entry points (`google-omni`, `google-veo`, `google-imagen`, `google-gemini-image`).
 
 ## Install
 
@@ -103,6 +104,31 @@ run, manifest = (
 )
 ```
 
+## Quickstart — Gemini Omni text-to-video (Gemini API)
+
+Gemini Omni is the Gemini API's video model now that Google has shut Veo down
+there. It runs as a background interaction that genblaze polls, then downloads
+the clip to a local `file://` asset.
+
+```python
+from genblaze_core import Modality, Pipeline
+from genblaze_google import GeminiOmniVideoProvider
+
+run, manifest = (
+    Pipeline("omni-demo")
+    .step(GeminiOmniVideoProvider(output_dir="output/video"),
+          model="gemini-omni-1.2-flash",
+          prompt="A paper boat drifting on a calm pond, soft morning light",
+          modality=Modality.VIDEO,
+          aspect_ratio="16:9", duration=8, resolution="720p")
+    .run(timeout=900)
+)
+```
+
+`duration` is 3-15 seconds (`duration_seconds` also works), `aspect_ratio` is
+`16:9` or `9:16`, and `resolution` is `360p`, `720p`, `1080p` or `4k`. Needs
+`google-genai>=1.55` (the Interactions API). Image inputs aren't supported yet.
+
 ## Persist to Backblaze B2
 
 ```python
@@ -128,7 +154,7 @@ storage = ObjectStorageSink(
 ## Documentation
 
 - **Main repo**: https://github.com/backblaze-labs/genblaze
-- **Examples**: [`veo_video_pipeline.py`](https://github.com/backblaze-labs/genblaze/blob/main/examples/veo_video_pipeline.py) · [`imagen_pipeline.py`](https://github.com/backblaze-labs/genblaze/blob/main/examples/imagen_pipeline.py)
+- **Examples**: [`omni_video_pipeline.py`](https://github.com/backblaze-labs/genblaze/blob/main/examples/omni_video_pipeline.py) · [`veo_video_pipeline.py`](https://github.com/backblaze-labs/genblaze/blob/main/examples/veo_video_pipeline.py) · [`imagen_pipeline.py`](https://github.com/backblaze-labs/genblaze/blob/main/examples/imagen_pipeline.py)
 
 ## Related packages
 

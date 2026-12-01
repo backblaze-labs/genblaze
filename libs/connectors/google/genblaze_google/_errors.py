@@ -1,7 +1,11 @@
-"""Shared Google API error mapping — used by provider.py, imagen.py,
+"""Shared Google API error mapping — used by provider.py, omni.py, imagen.py,
 chat.py, gemini_image.py."""
 
+import re
+
 from genblaze_core.models.enums import ProviderErrorCode
+
+_SERVER_STATUS = re.compile(r"\b50[0234]\b")
 
 
 def map_google_error(exc: Exception) -> ProviderErrorCode:
@@ -35,8 +39,14 @@ def map_google_error(exc: Exception) -> ProviderErrorCode:
         return ProviderErrorCode.AUTH_FAILURE
     if "invalid" in msg or "400" in msg:
         return ProviderErrorCode.INVALID_INPUT
-    if "timeout" in msg or "deadline" in msg:
+    # The Interactions client (Gemini Omni) has its own exception family:
+    # "Request timed out." / "Connection error." / "Error code: 503". Submit
+    # never retries on these codes (core retries submit only on pre-response
+    # network types), so only idempotent poll/fetch reads are retried.
+    if "timeout" in msg or "timed out" in msg or "deadline" in msg or "connection error" in msg:
         return ProviderErrorCode.TIMEOUT
-    if "500" in msg or "unavailable" in msg or "internal" in msg:
+    # Word-bounded so an id or token count that merely contains "503" isn't
+    # classed as a retryable server error for every Google provider.
+    if _SERVER_STATUS.search(msg) or "unavailable" in msg or "internal" in msg:
         return ProviderErrorCode.SERVER_ERROR
     return ProviderErrorCode.UNKNOWN

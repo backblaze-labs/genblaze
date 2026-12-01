@@ -71,7 +71,7 @@ pip install genblaze-langsmith       # LangSmith tracer
 
 # Provider adapters
 pip install genblaze-openai          # OpenAI: DALL-E / gpt-image, TTS, chat, Sora-compatible servers
-pip install genblaze-google          # Google: Veo, Imagen, Gemini-image, chat
+pip install genblaze-google          # Google: Veo, Gemini Omni, Imagen, Gemini-image, chat
 pip install genblaze-nvidia          # NVIDIA NIM: Cosmos, SDXL/FLUX, Fugatto, Riva, chat
 pip install genblaze-gmicloud        # GMICloud: video, image, audio, chat (request queue)
 pip install genblaze-runway          # Runway Gen video
@@ -168,7 +168,7 @@ Genblaze ships adapters for major generative AI platforms. The matrix below is t
 | **GMICloud** | Seedance, Kling, Veo, Sora, Wan, etc. | Seedream, FLUX, Gemini, etc. | ElevenLabs, MiniMax TTS / Music | `chat()` — Llama, DeepSeek, Qwen |
 | **NVIDIA NIM** | Cosmos 1.0 / 2.0 (diffusion, text2world / video2world) | SDXL, SD 3.5, FLUX.1, FLUX.2 | Fugatto, Riva TTS, Maxine | `chat()` — Nemotron, Llama, Mistral, Qwen, Phi |
 | **OpenAI** | Sora via OpenAI-compatible servers (OpenAI's own Videos API was retired 2026-09-24) | DALL-E / gpt-image family (2 / 1.5 / 1 / 1-mini) + edits | TTS | `chat()` — GPT-4o / GPT-4.1 / o-series |
-| **Google** | Veo | Imagen, Gemini-image | — | `chat()` — Gemini 1.5 / 2.0 / 2.5 |
+| **Google** | Veo, Gemini Omni | Imagen, Gemini-image | — | `chat()` — Gemini 1.5 / 2.0 / 2.5 |
 | **Runway** | Gen-4 Turbo | — | — | — |
 | **Luma** | Dream Machine | — | — | — |
 | **Decart** | Lucy | Lucy | — | — |
