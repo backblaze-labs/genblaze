@@ -17,6 +17,10 @@
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+# Bare root ``pytest`` is core-only on purpose: every connector ships a
+# top-level ``tests`` package with its own pytest config, so they can't share
+# one session (#32, #66). The root conftest.py prints this scope in the run
+# summary. ``make test`` is the full suite.
 [tool.pytest.ini_options]
 testpaths = ["libs/core/tests"]
 

@@ -37,13 +37,20 @@ See [docs/guides/new-provider.md](docs/guides/new-provider.md) for a complete wa
 
 ```bash
 make verify     # The done check: lint + typecheck + tests + docs lint + e2e smoke
-make test       # Full test suite
+make test       # Full test suite: every package, one pytest run each
 make lint       # Ruff linter + format check + deptry
 make fmt        # Auto-format code
 make typecheck  # mypy type checking
 make coverage   # Tests with coverage report (70% minimum)
 make ts-types   # Regenerate libs/spec/ts/genblaze.d.ts from JSON Schemas
 ```
+
+`make test` is the full local suite. Bare `pytest` from the repo root runs
+genblaze-core tests only and says so in its summary: each connector ships its
+own top-level `tests` package and pytest config, so packages can't share one
+pytest session. For one package, `cd libs/connectors/<name> && pytest`. CI's
+test job keeps its own package list, which doesn't yet run the hume or meta
+tests.
 
 On a fork, `origin` is your fork, so point the docs lint at upstream:
 `git fetch upstream main && make verify DOCS_BASE=upstream/main`.

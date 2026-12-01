@@ -1,0 +1,6 @@
+component: Internal
+kind: Fixed
+body: Bare root `pytest` now states in its summary that it ran genblaze-core tests only
+  and points to `make test`; `make test` now runs the hume connector tests, and a guard
+  test keeps the `test` and `install-dev` targets in sync with every package (#32).
+time: '2026-12-01T05:44:45Z'

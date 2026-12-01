@@ -55,6 +55,7 @@ test:
 	cd libs/connectors/stability-audio && pytest -v
 	cd libs/connectors/lmnt && pytest -v
 	cd libs/connectors/gmicloud && pytest -v
+	cd libs/connectors/hume && pytest -v
 	cd libs/connectors/langsmith && pytest -v
 	cd libs/connectors/nvidia && pytest -v
 	cd libs/connectors/assemblyai && pytest -v
@@ -65,8 +66,8 @@ test:
 	pytest tools/tests/ -v
 
 lint:
-	ruff check libs/ cli/ examples/ tools/
-	ruff format --check libs/ cli/ examples/ tools/
+	ruff check libs/ cli/ examples/ tools/ conftest.py
+	ruff format --check libs/ cli/ examples/ tools/ conftest.py
 	$(MAKE) deptry
 
 # Dependency hygiene gate. Per-package because each carries its own
@@ -87,8 +88,8 @@ deptry:
 	done
 
 fmt:
-	ruff format libs/ cli/ examples/ tools/
-	ruff check --fix libs/ cli/ examples/ tools/
+	ruff format libs/ cli/ examples/ tools/ conftest.py
+	ruff check --fix libs/ cli/ examples/ tools/ conftest.py
 
 # Same scope as CI's typecheck job (which calls this target): core plus every
 # connector. Connectors are checked one at a time because each ships its own
