@@ -47,6 +47,7 @@ unless a pricing strategy is registered via
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -105,6 +106,7 @@ EU_BASE_URL = "https://tasks-eu.anex.sh"
 CATALOG_MIN_INTERVAL_SECONDS = 300.0
 _CATALOG_TIMEOUT_SECONDS = 5.0
 _CATALOG_MAX_BYTES = 4 * 2**20
+_CATALOG_CHUNK_BYTES = 64 * 2**10
 
 logger = logging.getLogger("genblaze.anex")
 
@@ -121,6 +123,8 @@ _TASK_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 # An uploaded file is named ``input:<id>`` in a request.
 _UPLOAD_REF_RE = re.compile(r"input:[A-Za-z0-9][A-Za-z0-9_-]*")
 
+# The API names an upscale request by this model, whatever made the clip.
+UPSCALE_MODEL = "MiniMax-H3"
 _UPSCALE_RESOLUTIONS = frozenset({"2K", "4K"})
 _MIN_DURATION = 4
 _MAX_DURATION = 15
@@ -310,10 +314,19 @@ def _request_kind(content: list[dict[str, Any]]) -> str:
 
 
 def _validate_source(url: Any, param: str) -> str:
-    """Check one media source: an https URL, a data URI or an ``input:<id>`` upload."""
+    """Check one media source: an https URL or an ``input:<id>`` upload.
+
+    The API also takes ``data:`` URIs, but a source is a step param, so inline
+    media would be copied into the manifest and its canonical hash.
+    """
     if not isinstance(url, str) or not url:
         raise _invalid(f"{param} must be a non-empty string, got {type(url).__name__}")
-    if url[:5].lower() == "data:" or _UPLOAD_REF_RE.fullmatch(url):
+    if url[:5].lower() == "data:":
+        raise _invalid(
+            f"{param} must not be a data: URI, which would put the media itself in the "
+            "manifest; pass an https:// URL or an input:<id> upload"
+        )
+    if _UPLOAD_REF_RE.fullmatch(url):
         return url
     validate_chain_input_url(url)
     if urlparse(url).scheme == "file":
@@ -370,7 +383,7 @@ class AnexProvider(BaseProvider):
     catalog. ``duration`` (4 to 15 whole seconds) is required; ``resolution``
     defaults to ``768P``.
 
-    Use ``step_type=StepType.UPSCALE`` with ``model="MiniMax-H3"`` and
+    Use ``step_type=StepType.UPSCALE`` with ``model=UPSCALE_MODEL`` and
     ``resolution`` ``2K`` or ``4K`` to upscale a finished clip, named by
     ``source_task_id`` or supplied as a video input.
 
@@ -506,17 +519,7 @@ class AnexProvider(BaseProvider):
             try:
                 if self._catalog_client is None:
                     self._catalog_client = httpx.Client(timeout=_CATALOG_TIMEOUT_SECONDS)
-                response = self._catalog_client.get(
-                    self._catalog_url,
-                    headers={
-                        "Accept": "application/json",
-                        "User-Agent": f"genblaze-anex/{__version__}",
-                    },
-                )
-                response.raise_for_status()
-                if len(response.content) > _CATALOG_MAX_BYTES:
-                    raise ValueError("catalog answer is too large")
-                catalog = parse_catalog(response.json())
+                catalog = parse_catalog(self._read_catalog(self._catalog_client))
             except Exception as exc:
                 logger.warning("anex.sh catalog could not be read: %s", exc)
                 self._catalog_last = DiscoveryResult.failed(
@@ -528,6 +531,22 @@ class AnexProvider(BaseProvider):
                     set(catalog.models), source_url=self._catalog_url
                 )
             return self._catalog_last
+
+    def _read_catalog(self, client: httpx.Client) -> Any:
+        """GET the catalog, reading no more than ``_CATALOG_MAX_BYTES`` of decoded body."""
+        assert self._catalog_url is not None  # checked by _fetch_models
+        headers = {
+            "Accept": "application/json",
+            "User-Agent": f"genblaze-anex/{__version__}",
+        }
+        with client.stream("GET", self._catalog_url, headers=headers) as response:
+            response.raise_for_status()
+            body = bytearray()
+            for chunk in response.iter_bytes(_CATALOG_CHUNK_BYTES):
+                body += chunk
+                if len(body) > _CATALOG_MAX_BYTES:
+                    raise ValueError("catalog answer is too large")
+        return json.loads(body)
 
     def discover_models(
         self,
@@ -697,6 +716,11 @@ class AnexProvider(BaseProvider):
         return {**params, "model": step.model, "content": content}
 
     def _upscale_body(self, step: Step) -> dict[str, Any]:
+        if step.model != UPSCALE_MODEL:
+            raise _invalid(
+                f"An upscale step needs model={UPSCALE_MODEL!r}, got {step.model!r}; the API "
+                "names every upscale request by it, whichever model made the clip"
+            )
         for asset in step.inputs:
             validate_chain_input_url(asset.url)
         params = self.normalize_params(dict(step.params), step.modality)
@@ -719,7 +743,7 @@ class AnexProvider(BaseProvider):
                 "An upscale needs exactly one source: source_task_id (a finished task) "
                 "or one video (video_url or a video input)"
             )
-        body: dict[str, Any] = {**params, "model": step.model}
+        body: dict[str, Any] = {**params, "model": UPSCALE_MODEL}
         if source_task_id is not None:
             source_task_id = str(source_task_id)
             if not _TASK_ID_RE.fullmatch(source_task_id):

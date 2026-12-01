@@ -29,7 +29,6 @@ CORE_IMPORTS = (
 ALL_EXTRA_PACKAGE_IMPORTS = (
     ("genblaze-atlascloudai", "genblaze_atlascloud"),
     ("genblaze-falai", "genblaze_fal"),
-    ("genblaze-anex", "genblaze_anex"),
     ("genblaze-gmicloud", "genblaze_gmicloud"),
     ("genblaze-openai", "genblaze_openai"),
     ("genblaze-google", "genblaze_google"),

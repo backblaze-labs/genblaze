@@ -180,7 +180,7 @@ Genblaze ships adapters for major generative AI platforms. The matrix below is t
 | **Hume** | — | — | Octave TTS (API retired 2026-11-13; not installable) | — |
 | **Atlas Cloud** | ✓ | ✓ | — | — |
 | **fal.ai** | ✓ | ✓ | ✓ | — |
-| **anex.sh** | MiniMax H3 + upscaling | - | - | - |
+| **anex.sh** | MiniMax H3 + upscaling | — | — | — |
 
 > **Speech-to-Text / Transcription:** [`genblaze-assemblyai`](libs/connectors/assemblyai/README.md) is the inverse of the matrix above — it *consumes* an audio URL and *produces* a hash-verified **TEXT transcript** asset (with word-level timings), composable into pipelines like any other step.
 

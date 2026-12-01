@@ -885,7 +885,7 @@ prices what was billed. For an upfront `estimate_cost()` there is no task yet,
 and it falls back to the requested `duration`.
 
 ```python
-from genblaze_anex import AnexProvider, CatalogRates
+from genblaze_anex import UPSCALE_MODEL, AnexProvider, CatalogRates
 from genblaze_core import StepType
 from genblaze_core.providers.pricing import PricingContext, PricingStrategy
 
@@ -915,7 +915,10 @@ def anex_pricing(rates: CatalogRates) -> PricingStrategy:
 provider = AnexProvider()
 rates = provider.catalog_rates()  # None when the catalog cannot be read
 if rates is not None:
-    for slug in rates.per_second:
+    slugs = set(rates.per_second)
+    if rates.upscale_per_second:
+        slugs.add(UPSCALE_MODEL)  # even when its generation rate is left out
+    for slug in slugs:
         provider.models.register_pricing(slug, anex_pricing(rates))
 ```
 
@@ -926,8 +929,8 @@ every five minutes. A model name is left out of `per_second` when the catalog
 entries that share it disagree on a rate, so its cost stays unset instead of
 being guessed.
 
-An upscale is submitted under `model="MiniMax-H3"`, so registering that slug
-covers it. On the compatible APIs anex.sh holds the price at its upper bound
+An upscale is submitted under `UPSCALE_MODEL` (`"MiniMax-H3"`), so that slug is
+registered whenever the catalog publishes upscale rates. On the compatible APIs anex.sh holds the price at its upper bound
 when the task is created and settles to the measured units when the clip is
 delivered, never above the hold. A live run on 2026-11-25 billed a 4 second
 768P `MiniMax-H3` clip at 4 x $0.068 and its 2K upscale at 4 x $0.0425, as

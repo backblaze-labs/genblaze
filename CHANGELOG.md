@@ -9,7 +9,7 @@ package versions remain independent of release waves. See [RELEASE.md](RELEASE.m
 
 #### Added
 
-- An `anex` extra, and anex.sh in the `video` and `all` bundles.
+- An `anex` extra.
 
 ### genblaze-core
 

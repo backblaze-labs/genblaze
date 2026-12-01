@@ -16,6 +16,7 @@ from genblaze_anex import (
     DEFAULT_BASE_URL,
     DEFAULT_CATALOG_URL,
     EU_BASE_URL,
+    UPSCALE_MODEL,
     AnexProvider,
     CatalogRates,
 )
@@ -25,6 +26,8 @@ from genblaze_anex._errors import map_anex_error, map_anex_task_error
 from genblaze_core.exceptions import ProviderError
 from genblaze_core.models.asset import Asset
 from genblaze_core.models.enums import Modality, ProviderErrorCode, StepStatus, StepType
+from genblaze_core.models.manifest import Manifest
+from genblaze_core.models.run import Run
 from genblaze_core.models.step import Step
 from genblaze_core.providers import (
     DiscoveryStatus,
@@ -32,6 +35,7 @@ from genblaze_core.providers import (
     RetryPolicy,
     ValidationOutcome,
     ValidationSource,
+    strip_asset_url_credentials,
 )
 from genblaze_core.providers.pricing import PricingContext
 from genblaze_core.testing import ProviderComplianceTests
@@ -263,7 +267,7 @@ def test_first_and_last_frame_params_become_content_items():
             params={
                 "duration": 5,
                 "image_url": "https://cdn.example.com/first.png",
-                "end_image_url": "data:image/png;base64,AAAA",
+                "end_image_url": "input:abc123",
             }
         )
     )
@@ -275,11 +279,28 @@ def test_first_and_last_frame_params_become_content_items():
         },
         {
             "type": "image_url",
-            "image_url": {"url": "data:image/png;base64,AAAA"},
+            "image_url": {"url": "input:abc123"},
             "role": "last_frame",
         },
     ]
     assert "image_url" not in body and "end_image_url" not in body
+
+
+@pytest.mark.parametrize(
+    ("param", "value"),
+    [
+        ("image_url", "data:image/png;base64,AAAA"),
+        ("end_image_url", "DATA:image/png;base64,AAAA"),
+        ("reference_image_urls", ["https://cdn.example.com/a.png", "data:image/png;base64,AAAA"]),
+        ("reference_audio_urls", "data:audio/mpeg;base64,AAAA"),
+    ],
+)
+def test_data_uris_are_rejected_before_sending_and_not_echoed(param, value):
+    provider = _provider(lambda request: pytest.fail("request must not be sent"))
+    with pytest.raises(ProviderError, match="input:<id>") as info:
+        provider.submit(_step(params={"duration": 5, param: value}))
+    assert info.value.error_code == ProviderErrorCode.INVALID_INPUT
+    assert "base64" not in str(info.value)
 
 
 def test_chained_images_become_first_and_last_frame():
@@ -551,9 +572,9 @@ def test_misdirected_region_error_keeps_the_message():
 
 def _upscale_step(**kwargs) -> Step:
     kwargs.setdefault("params", {"resolution": "4K", "source_task_id": _TASK_ID})
+    kwargs.setdefault("model", UPSCALE_MODEL)
     return Step(
         provider="anex",
-        model="MiniMax-H3",
         modality=Modality.VIDEO,
         step_type=StepType.UPSCALE,
         **kwargs,
@@ -615,6 +636,7 @@ def test_upscale_of_a_chained_clip_sends_it_as_the_base_video():
             }
         },
         {"params": {"resolution": "2K", "video_url": "file:///tmp/clip.mp4"}},
+        {"params": {"resolution": "2K", "video_url": "data:video/mp4;base64,AAAA"}},
         {
             "params": {"resolution": "2K"},
             "inputs": [
@@ -628,6 +650,14 @@ def test_upscale_rejects_bad_requests_before_sending(kwargs):
     provider = _provider(lambda request: pytest.fail("request must not be sent"))
     with pytest.raises(ProviderError) as info:
         provider.submit(_upscale_step(**kwargs))
+    assert info.value.error_code == ProviderErrorCode.INVALID_INPUT
+
+
+@pytest.mark.parametrize("model", ["MiniMax-H3-Ref2VA", "FastH3-8-Step-V2", "seedvr2"])
+def test_upscale_refuses_another_model_and_names_the_required_one(model):
+    provider = _provider(lambda request: pytest.fail("request must not be sent"))
+    with pytest.raises(ProviderError, match=f"model='{UPSCALE_MODEL}'") as info:
+        provider.submit(_upscale_step(model=model))
     assert info.value.error_code == ProviderErrorCode.INVALID_INPUT
 
 
@@ -846,6 +876,30 @@ def test_succeeded_task_without_a_usable_link_is_a_model_error(content):
     assert info.value.error_code == ProviderErrorCode.MODEL_ERROR
 
 
+def test_a_freshly_signed_link_leaves_the_manifest_hash_unchanged():
+    """The query keys of real clip links, and the SigV4 ones, are all stripped by core."""
+    clip = "https://clips.example.com/a/318407566120873452.mp4"
+    links = [
+        f"{clip}?AWSAccessKeyId=K{n}&Signature=s{n}&x-amz-security-token=t{n}&Expires={n}"
+        for n in (1, 2)
+    ] + [
+        f"{clip}?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=c&X-Amz-Date=d"
+        "&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Security-Token=t&X-Amz-Signature=s"
+    ]
+    hashes = set()
+    for link in links:
+        assert strip_asset_url_credentials(link) == clip
+        # A fresh provider resuming the same task, so each link is a new signature.
+        provider = _provider(_lifecycle_handler(_task(content={"url": link})))
+        result = provider.resume(_TASK_ID, _step())
+        # Recorded as returned: a storage sink and a chained step download from it.
+        assert result.assets[0].url == link
+        assert link not in json.dumps(result.provider_payload)
+        run = Run(run_id="run", steps=[result.model_copy(update={"step_id": "step"})])
+        hashes.add(Manifest.from_run(run).canonical_hash)
+    assert len(hashes) == 1
+
+
 def test_malformed_usage_does_not_fail_a_succeeded_task():
     task = _task(usage={"total_seconds": "six", "output_seconds": True, "input_seconds": 2})
     result = _provider(_lifecycle_handler(task)).invoke(_step())
@@ -885,7 +939,10 @@ def _anex_pricing(rates: CatalogRates):
 def _priced(provider: AnexProvider) -> AnexProvider:
     rates = provider.catalog_rates()
     assert rates is not None
-    for model in rates.per_second:
+    slugs = set(rates.per_second)
+    if rates.upscale_per_second:
+        slugs.add(UPSCALE_MODEL)
+    for model in slugs:
         provider.models.register_pricing(model, _anex_pricing(rates))
     return provider
 
@@ -955,6 +1012,16 @@ def test_registered_pricing_fills_cost_from_billed_usage(model, task, cost):
 def test_registered_pricing_covers_upscales():
     task = _upscale_task("4K", seconds=7)
     result = _priced(_provider(_lifecycle_handler(task))).invoke(_upscale_step())
+    assert result.cost_usd == pytest.approx(0.476)
+
+
+def test_upscales_are_priced_when_the_generation_rates_disagree():
+    changed = _catalog()
+    by_id = {entry["id"]: entry for entry in changed["models"]}
+    by_id["minimax-h3-ref2va"]["media_fees"]["video_output_usd_per_second"] = "0.07"
+    provider = _provider(_lifecycle_handler(_upscale_task("4K", seconds=7)), catalog=changed)
+    assert UPSCALE_MODEL not in provider.catalog_rates().per_second
+    result = _priced(provider).invoke(_upscale_step())
     assert result.cost_usd == pytest.approx(0.476)
 
 
@@ -1114,8 +1181,7 @@ def test_entry_point_resolves_to_provider():
 def test_close_only_closes_an_internal_client():
     owned = AnexProvider(api_key=_KEY, catalog_url=None)
     client = owned._client
-    with owned:
-        pass
+    owned.close()
     assert client.is_closed
     owned.close()  # idempotent
 
@@ -1324,6 +1390,24 @@ def test_unreadable_catalog_falls_back_to_the_families(answer):
         provider.submit(
             _step(model="FastH3-8-Step-V2", params={"duration": 5, "resolution": "2K"})
         )
+
+
+def test_an_oversized_catalog_is_abandoned_at_the_byte_cap(monkeypatch):
+    chunk = b" " * 2**16
+    monkeypatch.setattr(provider_module, "_CATALOG_MAX_BYTES", 4 * len(chunk))
+    sent: list[int] = []
+
+    class Endless(httpx.SyncByteStream):
+        def __iter__(self):
+            for n in range(1000):
+                sent.append(n)
+                yield chunk
+
+    provider = _provider(_lifecycle_handler(), catalog=httpx.Response(200, stream=Endless()))
+    result = provider.discover_models()
+    assert result.status is DiscoveryStatus.FAILED
+    assert "too large" in str(result)
+    assert len(sent) <= 6
 
 
 def test_catalog_is_read_once_per_cache_window(monkeypatch):

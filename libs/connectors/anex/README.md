@@ -85,7 +85,8 @@ assets are not in the catalog's video block and are built in.
 | `image_url`, `end_image_url` | first and last frame (`MiniMax-H3`) |
 | `reference_image_urls`, `reference_video_urls`, `reference_audio_urls` | references (Ref2VA models): up to 9 images, 3 videos and 3 audio files |
 
-A media value is an `https://` URL, a `data:` URI or an `input:<id>` upload.
+A media value is an `https://` URL or an `input:<id>` upload. A `data:` URI is
+rejected, because step params are written to the manifest.
 Any other parameter is forwarded to the API unchanged. Limits on the files you
 supply are on [anex.sh/docs/video](https://anex.sh/docs/video#inputs).
 
@@ -102,17 +103,18 @@ cannot read them: upload them (for example to B2) first.
 ## Upscaling a finished clip
 
 ```python
-from genblaze_anex import AnexProvider
+from genblaze_anex import UPSCALE_MODEL, AnexProvider
 from genblaze_core import Modality, Step, StepType
 
 upscaled = AnexProvider().invoke(
     Step(
         provider="anex",
-        model="MiniMax-H3",
+        model=UPSCALE_MODEL,
         modality=Modality.VIDEO,
         step_type=StepType.UPSCALE,
         params={"resolution": "4K", "source_task_id": "318407566120873452"},
-    )
+    ),
+    config={"timeout": 3600},  # see Waiting
 )
 ```
 
@@ -120,13 +122,15 @@ An upscale takes exactly one source: `source_task_id` (one of your finished
 768P tasks; a generated step records it as
 `step.provider_payload["anex"]["task_id"]`), or a clip of your own as
 `video_url` or a chained video input. The upscaler is SeedVR2 3B; the API
-names the request by `model="MiniMax-H3"`.
+names every upscale request by `UPSCALE_MODEL` (`"MiniMax-H3"`), and another
+model is refused before any task is created.
 
 ## Outputs and provenance
 
 - The asset URL is the task's signed clip link, valid for one hour. Its query
-  string carries a temporary signature, and a manifest written without a
-  storage sink records the link as returned. Run the pipeline with a genblaze
+  string carries a temporary signature in the keys genblaze's hashing strips,
+  so a freshly signed link leaves `canonical_hash` unchanged, but a manifest
+  written without a storage sink records the link as returned. Run the pipeline with a genblaze
   storage sink, which stores the clip and rewrites the asset URL to its
   durable one, or read the task again with `resume(task_id, step)` for a fresh
   link.
