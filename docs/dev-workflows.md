@@ -54,6 +54,9 @@ owner: "@jeronimodeleon"
 ## Pull Request
 
 - [ ] `make verify` passes; output pasted into the PR's Testing section
+- [ ] If `make lint` reports `C901 ... is too complex (N > 15)`, split the
+      function into helpers. Never add a `noqa` or ignore to admit new
+      complexity; the `# #26 baseline` markers only cover pre-existing code.
 - [ ] Risk, How to revert and Public API / semver filled in
 - [ ] Docs updated in same PR as code changes
 - [ ] Execution plan or issue referenced

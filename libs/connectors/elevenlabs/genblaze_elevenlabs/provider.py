@@ -243,7 +243,7 @@ class ElevenLabsTTSProvider(SyncProvider):
             self._client = ElevenLabs(**kwargs)
         return self._client
 
-    def generate(self, step: Step, config: RunnableConfig | None = None) -> Step:
+    def generate(self, step: Step, config: RunnableConfig | None = None) -> Step:  # noqa: C901  # #26 baseline (score 17)
         """Generate speech audio via ElevenLabs TTS API."""
         client = self._get_client()
         try:

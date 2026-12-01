@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
+from typing import Any
 
 from genblaze_core._utils import local_file_url
 from genblaze_core.exceptions import ProviderError
@@ -88,6 +89,43 @@ def _escape_drawtext(text: str) -> str:
     text = text.replace("'", "'\\''")
     text = text.replace("%", "%%")
     return text
+
+
+def _carry_output_metadata(
+    operation: str, source: Asset, out: Asset, params: dict[str, Any]
+) -> None:
+    """Copy what ``operation`` leaves unchanged from ``source`` onto ``out``.
+
+    Geometry ops take the requested size and keep only stream-level video
+    fields; the rest keep the source geometry. Metadata objects are copied,
+    never shared with the input asset.
+    """
+    out.duration = source.duration
+    if operation in ("resize", "crop"):
+        out.width = params.get("width")
+        out.height = params.get("height")
+        if source.video:
+            out.video = VideoMetadata(
+                codec=source.video.codec,
+                frame_rate=source.video.frame_rate,
+                has_audio=source.video.has_audio,
+            )
+    elif operation in ("overlay_text", "convert_format"):
+        out.width = source.width
+        out.height = source.height
+        if operation == "overlay_text" and source.video:
+            out.video = source.video.model_copy()
+    elif operation == "audio_normalize":
+        if source.audio:
+            out.audio = AudioMetadata(
+                codec=source.audio.codec,
+                channels=source.audio.channels,
+                sample_rate=source.audio.sample_rate,
+            )
+        if source.video:
+            out.video = source.video.model_copy()
+            out.width = source.width
+            out.height = source.height
 
 
 class FFmpegTransform(SyncProvider):
@@ -328,49 +366,7 @@ class FFmpegTransform(SyncProvider):
 
         asset = Asset(url=file_url, media_type=media_type)
 
-        if operation == "resize":
-            asset.width = step.params.get("width")
-            asset.height = step.params.get("height")
-            asset.duration = input_asset.duration
-            if input_asset.video:
-                asset.video = VideoMetadata(
-                    codec=input_asset.video.codec,
-                    frame_rate=input_asset.video.frame_rate,
-                    has_audio=input_asset.video.has_audio,
-                )
-        elif operation == "crop":
-            asset.width = step.params.get("width")
-            asset.height = step.params.get("height")
-            asset.duration = input_asset.duration
-            if input_asset.video:
-                asset.video = VideoMetadata(
-                    codec=input_asset.video.codec,
-                    frame_rate=input_asset.video.frame_rate,
-                    has_audio=input_asset.video.has_audio,
-                )
-        elif operation == "overlay_text":
-            asset.width = input_asset.width
-            asset.height = input_asset.height
-            asset.duration = input_asset.duration
-            if input_asset.video:
-                asset.video = input_asset.video.model_copy()
-        elif operation == "audio_normalize":
-            asset.duration = input_asset.duration
-            if input_asset.audio:
-                asset.audio = AudioMetadata(
-                    codec=input_asset.audio.codec,
-                    channels=input_asset.audio.channels,
-                    sample_rate=input_asset.audio.sample_rate,
-                )
-            if input_asset.video:
-                asset.video = input_asset.video.model_copy()
-                asset.width = input_asset.width
-                asset.height = input_asset.height
-        elif operation == "convert_format":
-            asset.width = input_asset.width
-            asset.height = input_asset.height
-            asset.duration = input_asset.duration
-
+        _carry_output_metadata(operation, input_asset, asset, step.params)
         populate_file_asset_integrity(asset, out_path)
 
         step.assets.append(asset)

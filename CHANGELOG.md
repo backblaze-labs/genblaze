@@ -32,6 +32,7 @@ package versions remain independent of release waves. See [RELEASE.md](RELEASE.m
   fail before discovery; explicit provider maps remain authoritative (#67).
 - Computed costs no longer carry float noise such as 0.30000000000000004. cost_usd from registry pricing, estimate_cost() and AgentResult.total_cost_usd are rounded to 9 decimal places, preserving sub-micro-dollar per-token rates. Persisted manifests, Parquet rows and canonical hashes are unchanged (#63).
 - ModelRegistry now updates its warning-dedup sets under its lock, so a concurrent fork() cannot copy a set mid-change on free-threaded Python. Document the concurrency guarantee (#58).
+- `Pipeline.run()` now emits its serial `step.queued` events inside the run's error handling, matching `arun()`: if emitting one raises, the run still reports `pipeline.failed` and the terminal spinner stops. Concurrent `arun()` no longer starts steps, or leaves an un-awaited coroutine behind, when `pipeline_timeout` is already spent at launch (#26).
 
 ### genblaze-openai
 
@@ -51,6 +52,7 @@ package versions remain independent of release waves. See [RELEASE.md](RELEASE.m
 
 - Generate wave release notes with Changie; require trusted signed tags and closed wave milestones before production publication; bind release candidates to the workflow commit (#354).
 - Release dry runs build and twine-check every package without Python uploads; npm runs with --dry-run. TestPyPI is no longer used (#352).
+- `make lint` now fails on functions with cyclomatic complexity over 15 (ruff C901). The 9 functions already over it carry a `# noqa: C901  # #26 baseline` marker. `Pipeline.run()`/`arun()`, `ModelRegistry.prepare_payload()`, `FFmpegTransform.generate()` and the fail-fast gather are split into smaller helpers (#26).
 
 ## [0.8.2] - 2026-11-16
 
