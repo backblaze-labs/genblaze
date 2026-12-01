@@ -1,0 +1,8 @@
+component: genblaze-google
+kind: Fixed
+body: |-
+  Request timeouts, connection errors and 502/503/504 responses are
+    classified as retryable (`TIMEOUT` / `SERVER_ERROR`) instead of `UNKNOWN`,
+    so a network blip during a long poll no longer fails the step. A 5xx code
+    must now stand alone, so an id or count containing one stays `UNKNOWN`.
+time: '2026-11-30T00:00:13Z'

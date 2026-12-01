@@ -1,0 +1,7 @@
+component: genblaze-google
+kind: Fixed
+body: |-
+  Generated videos are now written with a buffered writer that loops until
+    every byte lands. The hardened output path and write (#284) moved to a
+    module shared by Veo and Omni.
+time: '2026-11-30T00:00:11Z'

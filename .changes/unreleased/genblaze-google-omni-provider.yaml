@@ -1,0 +1,10 @@
+component: genblaze-google
+kind: Added
+body: |-
+  `GeminiOmniVideoProvider` (entry point `google-omni`) for
+    `gemini-omni-1.2-flash`, the Gemini API's video model since Google shut
+    down Veo there. It runs as a background interaction through the
+    Interactions API (submit / poll / fetch, so `resume()` works from the
+    interaction id) and writes each clip to a local `file://` asset with
+    native-audio metadata. Text-to-video only; needs `google-genai>=1.55`.
+time: '2026-11-30T00:00:10Z'

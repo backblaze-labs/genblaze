@@ -295,6 +295,35 @@ def test_fetch_output_gemini_multiple_videos_no_collision(tmp_path, mock_google)
         assert Path(urlparse(asset.url).path).read_bytes()
 
 
+def test_fetch_output_retry_succeeds_after_a_transient_later_download_failure(
+    tmp_path, mock_google
+):
+    """Video 0 must not stay on disk (or in step.assets) when video 1 fails,
+    or the retried fetch duplicates assets and hits the O_EXCL refusal."""
+    provider, client = mock_google
+    provider._output_dir = tmp_path
+    step = Step(provider="google-veo", model="veo-2.0-generate-001", prompt="a sunset")
+    client.operations.get.return_value = _make_completed_gemini_operation(count=2)
+    download_ok = client.files.download.side_effect
+    calls = iter([download_ok, RuntimeError("Error code: 503 - unavailable")])
+
+    def flaky_download(**kwargs):
+        step_fn = next(calls, download_ok)
+        if isinstance(step_fn, Exception):
+            raise step_fn
+        return step_fn(**kwargs)
+
+    client.files.download.side_effect = flaky_download
+    with pytest.raises(ProviderError):
+        provider.fetch_output("op-123", step)
+    assert step.assets == []
+    assert list(tmp_path.iterdir()) == []
+
+    provider.fetch_output("op-123", step)
+    assert len(step.assets) == 2
+    assert len(list(tmp_path.iterdir())) == 2
+
+
 # --- Path-traversal / cross-job overwrite hardening (issue #284) ---
 
 

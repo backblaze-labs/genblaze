@@ -1,0 +1,8 @@
+component: genblaze-google
+kind: Fixed
+body: |-
+  A multi-video fetch that fails partway (a download or a write) now leaves
+    no files or assets behind, so the retried fetch succeeds instead of being
+    refused by the overwrite guard. Previously Veo could also attach duplicate
+    assets on retry.
+time: '2026-11-30T00:00:12Z'

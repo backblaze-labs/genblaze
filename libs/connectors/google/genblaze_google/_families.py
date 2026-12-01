@@ -33,6 +33,10 @@ _VEO_VALID_ASPECT_RATIOS = frozenset({"16:9", "9:16"})
 _VEO_VALID_RESOLUTIONS = frozenset({"720p", "1080p", "4k"})
 _VEO_VALID_DURATIONS = frozenset({"4", "6", "8"})
 _IMAGEN_VALID_ASPECT_RATIOS = frozenset({"1:1", "3:4", "4:3", "9:16", "16:9"})
+_OMNI_VALID_ASPECT_RATIOS = frozenset({"16:9", "9:16"})
+_OMNI_VALID_RESOLUTIONS = frozenset({"360p", "720p", "1080p", "4k"})
+_OMNI_MIN_DURATION_S = 3
+_OMNI_MAX_DURATION_S = 15
 
 
 def _check_veo_aspect_ratio(params: dict[str, Any]) -> None:
@@ -71,6 +75,43 @@ def _check_imagen_aspect_ratio(params: dict[str, Any]) -> None:
             f"Invalid aspect_ratio={ar!r}. Must be one of {_IMAGEN_VALID_ASPECT_RATIOS}",
             error_code=ProviderErrorCode.INVALID_INPUT,
         )
+
+
+def omni_duration(value: Any) -> str:
+    """Normalize an Omni duration (``8``, ``"8"`` or ``"8s"``) to the wire form ``"8s"``.
+
+    Raises ``ProviderError`` (INVALID_INPUT) outside Omni's 3-15 s range or on
+    anything that isn't a whole number of seconds.
+    """
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)  # a computed 8.0 means 8 s
+    text = str(value).strip().removesuffix("s")
+    # isascii: isdecimal alone also accepts non-ASCII digits such as "８".
+    valid = text.isascii() and text.isdecimal()
+    if not valid or not _OMNI_MIN_DURATION_S <= int(text) <= _OMNI_MAX_DURATION_S:
+        raise ProviderError(
+            f"Invalid duration={value!r}. Must be a whole number of seconds from "
+            f"{_OMNI_MIN_DURATION_S} to {_OMNI_MAX_DURATION_S}.",
+            error_code=ProviderErrorCode.INVALID_INPUT,
+        )
+    return f"{int(text)}s"
+
+
+def _check_omni_params(params: dict[str, Any]) -> None:
+    ar = params.get("aspect_ratio")
+    if ar is not None and ar not in _OMNI_VALID_ASPECT_RATIOS:
+        raise ProviderError(
+            f"Invalid aspect_ratio={ar!r}. Must be one of {set(_OMNI_VALID_ASPECT_RATIOS)}",
+            error_code=ProviderErrorCode.INVALID_INPUT,
+        )
+    res = params.get("resolution")
+    if res is not None and res not in _OMNI_VALID_RESOLUTIONS:
+        raise ProviderError(
+            f"Invalid resolution={res!r}. Must be one of {set(_OMNI_VALID_RESOLUTIONS)}",
+            error_code=ProviderErrorCode.INVALID_INPUT,
+        )
+    if "duration" in params:
+        omni_duration(params["duration"])
 
 
 # --- Families -------------------------------------------------------------
@@ -194,8 +235,32 @@ GOOGLE_GEMINI_IMAGE_FAMILY = ModelFamily(
 )
 
 
+# Gemini Omni — the Gemini API's video line since Google shut down Veo there.
+# Called through the Interactions API, a different wire shape from Veo's
+# generate_videos, hence its own family and provider. Every output carries
+# native audio.
+GOOGLE_OMNI_FAMILY = ModelFamily(
+    name="google-omni",
+    pattern=re.compile(r"^gemini-omni-"),
+    spec_template=ModelSpec(
+        model_id="*",
+        modality=Modality.VIDEO,
+        # Veo callers pass duration_seconds; Omni's field is duration.
+        param_aliases={"duration_seconds": "duration"},
+        param_constraints=(_check_omni_params,),
+        extras={"has_audio": True},
+    ),
+    description=(
+        "Gemini Omni — text-to-video with native audio via the Interactions API (Gemini API only)."
+    ),
+    example_slugs=("gemini-omni-1.2-flash",),
+    probe=google_models_get_probe,
+)
+
+
 __all__ = [
     "GOOGLE_GEMINI_IMAGE_FAMILY",
+    "GOOGLE_OMNI_FAMILY",
     "GOOGLE_IMAGEN_FAMILY",
     "GOOGLE_VEO_FAMILY",
     "GOOGLE_VEO_LEGACY_FAMILY",
