@@ -94,7 +94,7 @@ _UNREPLAYABLE_FIELDS = [
     help="Show public-visibility prompts in the summary. Non-public prompts are always redacted.",
 )
 @click.option("--force", is_flag=True, help="Skip manifest hash verification.")
-def replay(
+def replay(  # noqa: C901  # #26 baseline (score 21)
     manifest_file: Path,
     dry_run: bool,
     allow_provider: tuple[str, ...],

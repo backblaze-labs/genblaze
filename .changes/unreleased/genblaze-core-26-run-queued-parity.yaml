@@ -1,0 +1,8 @@
+component: genblaze-core
+kind: Fixed
+body: '`Pipeline.run()` now emits its serial `step.queued` events inside the run''s
+  error handling, matching `arun()`: if emitting one raises, the run still reports
+  `pipeline.failed` and the terminal spinner stops. Concurrent `arun()` no longer
+  starts steps, or leaves an un-awaited coroutine behind, when `pipeline_timeout`
+  is already spent at launch (#26).'
+time: '2026-12-01T07:01:58Z'

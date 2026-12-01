@@ -21,7 +21,7 @@ from genblaze_core.exceptions import ManifestError
 _MAX_NORMALIZE_DEPTH = 100
 
 
-def normalize(value: Any, *, _depth: int = 0) -> Any:
+def normalize(value: Any, *, _depth: int = 0) -> Any:  # noqa: C901  # #26 baseline (score 16)
     """Recursively normalize a value for canonical JSON output.
 
     - Dicts: sorted by key

@@ -606,18 +606,7 @@ class ModelRegistry:
             return params
 
         # 1. aliases — canonical → native (non-destructive when native exists)
-        if spec.param_aliases:
-            for canonical, native in spec.param_aliases.items():
-                if canonical in params and native not in params:
-                    params[native] = params.pop(canonical)
-                elif canonical in params and native in params:
-                    logger.debug(
-                        "Both canonical %r and native %r supplied for %s; keeping native",
-                        canonical,
-                        native,
-                        step.model,
-                    )
-                    params.pop(canonical, None)
+        _apply_param_aliases(spec, params, step.model)
 
         # 2. transformer — many-to-one / arbitrary rewrites
         if spec.param_transformer is not None:
@@ -630,15 +619,7 @@ class ModelRegistry:
                 params.setdefault(k, v)
 
         # 4. coercers — per-key type coercion
-        for key, coerce in spec.param_coercers.items():
-            if key in params:
-                try:
-                    params[key] = coerce(params[key])
-                except Exception as exc:
-                    raise ProviderError(
-                        f"Failed to coerce {key!r}: {exc}",
-                        error_code=ProviderErrorCode.INVALID_INPUT,
-                    ) from exc
+        _apply_param_coercers(spec, params)
 
         # 5. defaults — fill missing
         for key, default in spec.param_defaults.items():
@@ -663,22 +644,7 @@ class ModelRegistry:
 
         # 9. allowlist filter
         if spec.param_allowlist is not None:
-            extras = [k for k in params if k not in spec.param_allowlist]
-            if extras:
-                if self._strict:
-                    raise ProviderError(
-                        f"Unknown parameters for {step.model}: {sorted(extras)}",
-                        error_code=ProviderErrorCode.INVALID_INPUT,
-                    )
-                # WARNING (not INFO) so silently-dropped params surface in
-                # production logs — these have caused a class of "looks fine,
-                # output is wrong" bugs (Pixverse `quality`, Bria `mask_url`,
-                # voice clone `language`). Callers that want hard failure on
-                # unknown keys can opt into ``ModelRegistry(strict_params=True)``.
-                logger.warning(
-                    "Dropping non-allowlisted params for %s: %s", step.model, sorted(extras)
-                )
-            params = {k: v for k, v in params.items() if k in spec.param_allowlist}
+            params = self._filter_allowlist(spec.param_allowlist, params, step.model)
 
         return params
 
@@ -698,6 +664,25 @@ class ModelRegistry:
         out.update(step.params)
         return out
 
+    def _filter_allowlist(
+        self, allowlist: frozenset[str], params: dict[str, Any], model: str
+    ) -> dict[str, Any]:
+        """Drop non-allowlisted keys, or raise under ``strict_params``."""
+        extras = [k for k in params if k not in allowlist]
+        if extras:
+            if self._strict:
+                raise ProviderError(
+                    f"Unknown parameters for {model}: {sorted(extras)}",
+                    error_code=ProviderErrorCode.INVALID_INPUT,
+                )
+            # WARNING (not INFO) so silently-dropped params surface in
+            # production logs — these have caused a class of "looks fine,
+            # output is wrong" bugs (Pixverse `quality`, Bria `mask_url`,
+            # voice clone `language`). Callers that want hard failure on
+            # unknown keys can opt into ``ModelRegistry(strict_params=True)``.
+            logger.warning("Dropping non-allowlisted params for %s: %s", model, sorted(extras))
+        return {k: v for k, v in params.items() if k in allowlist}
+
     def _rebuild_alias_index(self) -> None:
         idx: dict[str, str] = {}
         dep_idx: dict[str, str] = {}
@@ -708,6 +693,38 @@ class ModelRegistry:
                 dep_idx[alias] = model_id
         self._alias_index = idx
         self._deprecated_alias_index = dep_idx
+
+
+def _apply_param_aliases(spec: ModelSpec, params: dict[str, Any], model: str) -> None:
+    """Rename canonical keys to native ones in place; an explicit native key wins."""
+    if not spec.param_aliases:  # tolerate param_aliases=None from older specs
+        return
+    for canonical, native in spec.param_aliases.items():
+        if canonical not in params:
+            continue
+        if native in params:
+            logger.debug(
+                "Both canonical %r and native %r supplied for %s; keeping native",
+                canonical,
+                native,
+                model,
+            )
+            params.pop(canonical)
+        else:
+            params[native] = params.pop(canonical)
+
+
+def _apply_param_coercers(spec: ModelSpec, params: dict[str, Any]) -> None:
+    """Coerce present keys in place; a coercer error becomes INVALID_INPUT."""
+    for key, coerce in spec.param_coercers.items():
+        if key in params:
+            try:
+                params[key] = coerce(params[key])
+            except Exception as exc:
+                raise ProviderError(
+                    f"Failed to coerce {key!r}: {exc}",
+                    error_code=ProviderErrorCode.INVALID_INPUT,
+                ) from exc
 
 
 # Small helper: dataclasses.replace but we control imports tightly here.

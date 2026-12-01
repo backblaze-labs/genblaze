@@ -108,7 +108,7 @@ def _parse_response(model: str, raw: Any) -> ChatResponse:
     )
 
 
-def chat(
+def chat(  # noqa: C901  # #26 baseline (score 16)
     model: str,
     messages: list[ChatMessage] | list[dict] | None = None,
     *,

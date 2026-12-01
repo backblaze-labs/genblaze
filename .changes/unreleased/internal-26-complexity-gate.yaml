@@ -1,0 +1,7 @@
+component: Internal
+kind: Changed
+body: '`make lint` now fails on functions with cyclomatic complexity over 15 (ruff C901).
+  The 9 functions already over it carry a `# noqa: C901  # #26 baseline` marker.
+  `Pipeline.run()`/`arun()`, `ModelRegistry.prepare_payload()`, `FFmpegTransform.generate()`
+  and the fail-fast gather are split into smaller helpers (#26).'
+time: '2026-12-01T07:01:57Z'

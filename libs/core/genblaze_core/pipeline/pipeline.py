@@ -401,6 +401,31 @@ class _StepContext:
     total_steps: int
 
 
+@dataclass
+class _RunState:
+    """Per-run state shared by run()/arun() and their step helpers.
+
+    ``completed_steps`` is appended in place so the caller's ``finally`` sees
+    the partial prefix when a step aborts the run mid-loop.
+    """
+
+    run_id: str
+    total_steps: int
+    sink: BaseSink | None
+    on_step_complete: StepCompleteCallback | None
+    spinner: Spinner | None
+    # Read via time.* at run start (not default_factory, which binds the
+    # functions at import) so patched clocks still drive started_at.
+    started_at_ts: float
+    started_at_mono: float
+    completed_steps: list[Step] = field(default_factory=list)
+
+    def ctx(self, step_index: int) -> _StepContext:
+        return _StepContext(
+            run_id=self.run_id, step_index=step_index, total_steps=self.total_steps
+        )
+
+
 class Pipeline(Runnable[None, PipelineResult]):
     """Fluent API for constructing and executing multi-step generation pipelines.
 
@@ -2020,17 +2045,7 @@ class Pipeline(Runnable[None, PipelineResult]):
             msg = "Pipeline has no steps. Add steps with .step() before calling .run()."
             raise GenblazeError(msg)
 
-        # Resolve config: explicit override > inline kwargs > pipeline-level config
-        config: RunnableConfig | None
-        if _config_override is not None:
-            config = _config_override
-        elif timeout is not None or max_retries is not None:
-            config = RunnableConfig(
-                timeout=timeout if timeout is not None else 30,
-                max_retries=max_retries if max_retries is not None else 0,
-            )
-        else:
-            config = self._config
+        config = self._resolve_run_config(_config_override, timeout, max_retries)
         # Preflight runs before the main try/finally. When run() owns the sink
         # it must still close it on an early preflight/validation failure
         # (issue #57) — share the same teardown helper, no duplicated close.
@@ -2045,123 +2060,26 @@ class Pipeline(Runnable[None, PipelineResult]):
                 self._close_sink_quietly(sink)
             raise
 
-        run_id = new_id()
-        spinner: Spinner | None = None
-        if should_auto_enable(on_progress, progress):
-            spinner = Spinner()
-            spinner.start()
-            on_progress = spinner
-        if on_retry is not None:
-            # Splice a user-supplied callback into config so the progress tracer
-            # composite picks it up alongside the stream emitter.
-            config = RunnableConfig(**(config or {}))
-            config["on_retry"] = on_retry
-        config = self._install_progress_tracer(config, on_progress, run_id)
-
-        started_at_ts = time.time()
-        started_at_mono = time.monotonic()
-        logger.info("Starting pipeline %r with %d steps", self._name, len(self._steps))
-
-        total_steps = len(self._steps)
-        self._emit_run_start(run_id, total_steps)
-        # Pre-allocate step_ids so step.queued events can reference the same
-        # id the step will carry once built. Sequential pipelines emit queued
-        # events for every step except the first (which starts immediately).
-        step_ids = [new_id() for _ in self._steps]
-        for idx, ps in enumerate(self._steps[1:], start=1):
-            self._emit_step_queued(
-                run_id=run_id,
-                step=Step(step_id=step_ids[idx], provider=ps.provider.name, model=ps.model),
-                ps=ps,
-                step_index=idx,
-                total_steps=total_steps,
-                reason="serial",
-            )
-        completed_steps: list[Step] = []
-        prev_assets: list[Asset] = []
+        state, config = self._start_run(
+            config,
+            sink=sink,
+            on_progress=on_progress,
+            progress=progress,
+            on_retry=on_retry,
+            on_step_complete=on_step_complete,
+            allow_spinner=True,
+        )
+        logger.info("Starting pipeline %r with %d steps", self._name, state.total_steps)
+        self._emit_run_start(state.run_id, state.total_steps)
         pipeline_result: PipelineResult | None = None
         abort_message: str | None = None
         try:
-            for i, ps in enumerate(self._steps, 1):
-                # Check pipeline-level timeout before each step
-                if pipeline_timeout is not None:
-                    elapsed = time.monotonic() - started_at_mono
-                    if elapsed >= pipeline_timeout:
-                        msg = (
-                            f"Pipeline timeout exceeded after {elapsed:.1f}s"
-                            f" (limit: {pipeline_timeout}s)"
-                        )
-                        raise PipelineTimeoutError(msg)
-
-                ctx = _StepContext(run_id=run_id, step_index=i - 1, total_steps=total_steps)
-                prepared = self._build_or_prefail_step(
-                    ps,
-                    i - 1,
-                    completed_steps,
-                    prev_assets,
-                    step_id=step_ids[i - 1],
-                )
-                step = prepared.step
-                logger.debug(
-                    "Executing step %d/%d: %s/%s",
-                    i,
-                    len(self._steps),
-                    ps.provider.name,
-                    ps.model,
-                )
-                self._emit_step_start(ctx, step, ps)
-                if spinner is not None:
-                    spinner.step_starting(
-                        ps.provider.name,
-                        ps.model,
-                        prompt=step.prompt,
-                        step_index=i - 1,
-                        total=total_steps,
-                    )
-                # Input-resolution prefail handling is shared; the runner call
-                # site only differs in sync vs async provider invocation.
-                if prepared.prefailed:
-                    result = self._record_prefailed_step(step, ctx)
-                else:
-                    result = self._execute_step(ps, step, config, ctx)
-                if spinner is not None:
-                    spinner.step_done(ok=result.status == StepStatus.SUCCEEDED)
-                completed_steps.append(result)
-
-                # Give the sink a chance to eagerly start asset transfers
-                # while subsequent steps keep generating. Sinks without
-                # eager support (default) no-op here.
-                self._notify_sink_step_complete(sink, result, run_id, started_at_ts)
-
-                step_event = StepCompleteEvent(
-                    step_index=i - 1,
-                    total_steps=total_steps,
-                    step=result,
-                    elapsed_sec=time.monotonic() - started_at_mono,
-                )
-                self._call_user_callback(on_step_complete, step_event, "on_step_complete")
-                self._emit_step_complete_event(step_event, run_id)
-
-                if result.status == StepStatus.SUCCEEDED:
-                    if self._chain:
-                        prev_assets = list(result.assets)
-                elif result.status == StepStatus.FAILED:
-                    if self._chain:
-                        prev_assets = []
-                    logger.warning("Step %d failed: %s", i, result.error)
-                    if fail_fast:
-                        break
-
-            pipeline_result = self._finalize(completed_steps, sink, run_id, started_at_ts)
-            logger.info(
-                "Pipeline complete: status=%s, run_id=%s",
-                pipeline_result.run.status,
-                pipeline_result.run.run_id,
-            )
+            self._run_sequential(state, config, fail_fast, pipeline_timeout)
+            pipeline_result = self._finalize_completed_run(state)
             # Resolve raise_on_failure inside the try-block so the finally
             # still emits pipeline_end. PipelineError propagates after.
             should_raise = _resolve_raise_on_failure(raise_on_failure)
-            _maybe_raise_pipeline_error(pipeline_result, completed_steps, should_raise)
+            _maybe_raise_pipeline_error(pipeline_result, state.completed_steps, should_raise)
             return pipeline_result
         except BaseException as exc:
             # Only stash a synthetic abort message when _finalize never ran
@@ -2173,20 +2091,7 @@ class Pipeline(Runnable[None, PipelineResult]):
                 abort_message = sanitize_error(str(exc))
             raise
         finally:
-            # Guarantee on_run_end fires — covers timeouts, KeyboardInterrupt,
-            # and bugs in _finalize. A run that aborted before _finalize is
-            # always reported FAILED here, never inferred as COMPLETED from
-            # an empty or all-succeeded step prefix (#85).
-            self._emit_pipeline_end(
-                pipeline_result
-                or self._finalize(
-                    completed_steps, None, run_id, started_at_ts, force_status=RunStatus.FAILED
-                ),
-                run_id,
-                message=abort_message,
-            )
-            if spinner is not None:
-                spinner.stop()
+            self._end_run(state, pipeline_result, abort_message)
             # Release the sink's run-scoped resources (eager-upload pool, backend
             # connection pool). The pipeline is the last user of the sink for
             # this run, so this fires in the finally to cover both normal
@@ -2260,17 +2165,7 @@ class Pipeline(Runnable[None, PipelineResult]):
                 f"max_concurrency must be None (unlimited) or >= 1, got {max_concurrency}"
             )
 
-        # Resolve config: explicit override > inline kwargs > pipeline-level config
-        config: RunnableConfig | None
-        if _config_override is not None:
-            config = _config_override
-        elif timeout is not None or max_retries is not None:
-            config = RunnableConfig(
-                timeout=timeout if timeout is not None else 30,
-                max_retries=max_retries if max_retries is not None else 0,
-            )
-        else:
-            config = self._config
+        config = self._resolve_run_config(_config_override, timeout, max_retries)
         # Preflight runs before the main try/finally. When arun() owns the sink
         # it must still close it on an early preflight/validation failure
         # (issue #57); offload the blocking close to a thread to keep the loop
@@ -2288,238 +2183,34 @@ class Pipeline(Runnable[None, PipelineResult]):
                 await asyncio.to_thread(self._close_sink_quietly, sink)
             raise
 
-        run_id = new_id()
-        # input_from requires sequential execution (needs prior step results)
-        has_input_from = any(ps.input_from is not None for ps in self._steps)
-        sequential = self._chain or has_input_from
-        spinner: Spinner | None = None
-        if sequential and should_auto_enable(on_progress, progress):
-            spinner = Spinner()
-            spinner.start()
-            on_progress = spinner
-        if on_retry is not None:
-            config = RunnableConfig(**(config or {}))
-            config["on_retry"] = on_retry
-        config = self._install_progress_tracer(config, on_progress, run_id)
-
-        started_at_ts = time.time()
-        started_at_mono = time.monotonic()
-        total_steps = len(self._steps)
-        logger.info(
-            "Starting async pipeline %r with %d steps",
-            self._name,
-            total_steps,
+        # input_from requires sequential execution (needs prior step results).
+        # The spinner is sequential-only: parallel steps can't share one line.
+        sequential = self._chain or any(ps.input_from is not None for ps in self._steps)
+        state, config = self._start_run(
+            config,
+            sink=sink,
+            on_progress=on_progress,
+            progress=progress,
+            on_retry=on_retry,
+            on_step_complete=on_step_complete,
+            allow_spinner=sequential,
         )
-        self._emit_run_start(run_id, total_steps)
-        completed_steps: list[Step] = []
+        logger.info("Starting async pipeline %r with %d steps", self._name, state.total_steps)
+        self._emit_run_start(state.run_id, state.total_steps)
         pipeline_result: PipelineResult | None = None
         abort_message: str | None = None
         try:
             if sequential:
-                # Sequential: each step's outputs feed the next step's inputs.
-                # Pre-allocate step_ids so step.queued events match the ids
-                # the steps will carry once built.
-                step_ids = [new_id() for _ in self._steps]
-                for idx, ps_q in enumerate(self._steps[1:], start=1):
-                    self._emit_step_queued(
-                        run_id=run_id,
-                        step=Step(
-                            step_id=step_ids[idx],
-                            provider=ps_q.provider.name,
-                            model=ps_q.model,
-                        ),
-                        ps=ps_q,
-                        step_index=idx,
-                        total_steps=total_steps,
-                        reason="serial",
-                    )
-                prev_assets: list[Asset] = []
-                for i, ps in enumerate(self._steps, 1):
-                    if pipeline_timeout is not None:
-                        elapsed = time.monotonic() - started_at_mono
-                        if elapsed >= pipeline_timeout:
-                            msg = (
-                                f"Pipeline timeout exceeded after {elapsed:.1f}s"
-                                f" (limit: {pipeline_timeout}s)"
-                            )
-                            raise PipelineTimeoutError(msg)
-
-                    ctx = _StepContext(run_id=run_id, step_index=i - 1, total_steps=total_steps)
-                    prepared = self._build_or_prefail_step(
-                        ps,
-                        i - 1,
-                        completed_steps,
-                        prev_assets,
-                        step_id=step_ids[i - 1],
-                    )
-                    step = prepared.step
-                    logger.debug(
-                        "Executing step %d/%d: %s/%s",
-                        i,
-                        len(self._steps),
-                        ps.provider.name,
-                        ps.model,
-                    )
-                    self._emit_step_start(ctx, step, ps)
-                    if spinner is not None:
-                        spinner.step_starting(
-                            ps.provider.name,
-                            ps.model,
-                            prompt=step.prompt,
-                            step_index=i - 1,
-                            total=total_steps,
-                        )
-                    # Input-resolution prefail handling is shared; the runner call
-                    # site only differs in sync vs async provider invocation.
-                    if prepared.prefailed:
-                        result = self._record_prefailed_step(step, ctx)
-                    else:
-                        result = await self._execute_step_async(ps, step, config, ctx)
-                    if spinner is not None:
-                        spinner.step_done(ok=result.status == StepStatus.SUCCEEDED)
-                    completed_steps.append(result)
-
-                    # Eager-transfer hook (sinks opt in).
-                    self._notify_sink_step_complete(sink, result, run_id, started_at_ts)
-
-                    step_event = StepCompleteEvent(
-                        step_index=i - 1,
-                        total_steps=total_steps,
-                        step=result,
-                        elapsed_sec=time.monotonic() - started_at_mono,
-                    )
-                    self._call_user_callback(on_step_complete, step_event, "on_step_complete")
-                    self._emit_step_complete_event(step_event, run_id)
-
-                    if result.status == StepStatus.SUCCEEDED:
-                        if self._chain:
-                            prev_assets = list(result.assets)
-                    elif result.status == StepStatus.FAILED:
-                        if self._chain:
-                            prev_assets = []
-                        logger.warning("Step %d failed: %s", i, result.error)
-                        if fail_fast:
-                            break
+                await self._arun_sequential(state, config, fail_fast, pipeline_timeout)
             else:
-                # Concurrent: use as_completed + cancel on failure when fail_fast.
-                # external_inputs is the only input source legal in concurrent mode
-                # (input_from / chain force sequential — see has_input_from check
-                # earlier); thread it through so multimodal first-step calls work.
-                steps_and_models = [
-                    (ps, self._build_step(ps, ps.external_inputs)) for ps in self._steps
-                ]
-
-                # Check the pipeline timeout BEFORE announcing any step —
-                # otherwise a run that never actually starts a step still
-                # emits step.started, making an aborted run look like it was
-                # underway (#85).
-                if pipeline_timeout is not None:
-                    elapsed = time.monotonic() - started_at_mono
-                    if elapsed >= pipeline_timeout:
-                        msg = (
-                            f"Pipeline timeout exceeded after {elapsed:.1f}s"
-                            f" (limit: {pipeline_timeout}s)"
-                        )
-                        raise PipelineTimeoutError(msg)
-
-                for idx, (ps, step) in enumerate(steps_and_models):
-                    self._emit_step_start(
-                        _StepContext(run_id=run_id, step_index=idx, total_steps=total_steps),
-                        step,
-                        ps,
-                    )
-
-                concurrency = max_concurrency or self._max_concurrency
-                sem = asyncio.Semaphore(concurrency) if concurrency else None
-                step_positions = {
-                    step.step_id: idx for idx, (_, step) in enumerate(steps_and_models)
-                }
-
-                def _ctx_for(step: Step) -> _StepContext:
-                    return _StepContext(
-                        run_id=run_id,
-                        step_index=step_positions[step.step_id],
-                        total_steps=total_steps,
-                    )
-
-                async def _sem_execute(ps: _PipelineStep, step: Step) -> Step:
-                    if sem:
-                        # Emit step.queued only when this coroutine actually
-                        # has to wait — keeps the event meaningful (signals
-                        # capacity-bound delay, not just dispatch).
-                        if sem.locked():
-                            self._emit_step_queued(
-                                run_id=run_id,
-                                step=step,
-                                ps=ps,
-                                step_index=step_positions[step.step_id],
-                                total_steps=total_steps,
-                                reason="concurrency_limit",
-                            )
-                        async with sem:
-                            return await self._execute_step_async(ps, step, config, _ctx_for(step))
-                    return await self._execute_step_async(ps, step, config, _ctx_for(step))
-
-                coro: Awaitable[list[Step]]
-                if fail_fast:
-                    coro = self._gather_fail_fast(
-                        steps_and_models,
-                        config,
-                        _ctx_for,
-                        semaphore=sem,
-                        run_id=run_id,
-                        total_steps=total_steps,
-                    )
-                else:
-                    coro = asyncio.gather(
-                        *(_sem_execute(ps, step) for ps, step in steps_and_models)
-                    )
-
-                if pipeline_timeout is not None:
-                    remaining = pipeline_timeout - (time.monotonic() - started_at_mono)
-                    if remaining <= 0:
-                        msg = (
-                            f"Pipeline timeout exceeded before concurrent launch"
-                            f" (limit: {pipeline_timeout}s)"
-                        )
-                        raise PipelineTimeoutError(msg)
-                    try:
-                        concurrent_result = await asyncio.wait_for(coro, timeout=remaining)
-                    except TimeoutError:
-                        elapsed = time.monotonic() - started_at_mono
-                        msg = (
-                            f"Pipeline timeout exceeded after {elapsed:.1f}s"
-                            f" (limit: {pipeline_timeout}s)"
-                        )
-                        raise PipelineTimeoutError(msg) from None
-                else:
-                    concurrent_result = await coro
-
-                completed_steps = list(concurrent_result)
-
-                # Concurrent mode: per-step callbacks fire after all steps complete.
-                # Note: eager-transfer sinks won't see much speedup here since
-                # all steps have already finished — chain/sequential is where
-                # the hook pays off. We still fire it for API consistency.
-                for idx, step_result in enumerate(completed_steps):
-                    self._notify_sink_step_complete(sink, step_result, run_id, started_at_ts)
-                    step_event = StepCompleteEvent(
-                        step_index=idx,
-                        total_steps=total_steps,
-                        step=step_result,
-                        elapsed_sec=time.monotonic() - started_at_mono,
-                    )
-                    self._call_user_callback(on_step_complete, step_event, "on_step_complete")
-                    self._emit_step_complete_event(step_event, run_id)
-
-            pipeline_result = self._finalize(completed_steps, sink, run_id, started_at_ts)
-            logger.info(
-                "Pipeline complete: status=%s, run_id=%s",
-                pipeline_result.run.status,
-                pipeline_result.run.run_id,
-            )
+                await self._arun_concurrent(
+                    state, config, fail_fast, pipeline_timeout, max_concurrency
+                )
+            pipeline_result = self._finalize_completed_run(state)
+            # Resolve raise_on_failure inside the try-block so the finally
+            # still emits pipeline_end. PipelineError propagates after.
             should_raise = _resolve_raise_on_failure(raise_on_failure)
-            _maybe_raise_pipeline_error(pipeline_result, completed_steps, should_raise)
+            _maybe_raise_pipeline_error(pipeline_result, state.completed_steps, should_raise)
             return pipeline_result
         except BaseException as exc:
             # Only stash a synthetic abort message when _finalize never ran
@@ -2532,20 +2223,7 @@ class Pipeline(Runnable[None, PipelineResult]):
                 abort_message = sanitize_error(str(exc))
             raise
         finally:
-            # Guarantee on_run_end fires — covers timeouts, cancellation,
-            # and bugs in _finalize. A run that aborted before _finalize is
-            # always reported FAILED here, never inferred as COMPLETED from
-            # an empty or all-succeeded step prefix (#85).
-            self._emit_pipeline_end(
-                pipeline_result
-                or self._finalize(
-                    completed_steps, None, run_id, started_at_ts, force_status=RunStatus.FAILED
-                ),
-                run_id,
-                message=abort_message,
-            )
-            if spinner is not None:
-                spinner.stop()
+            self._end_run(state, pipeline_result, abort_message)
             # Release the sink's run-scoped resources (issue #57). close() is
             # blocking (ThreadPoolExecutor.shutdown) — offload to a thread so the
             # event loop stays responsive while it drains. If the surrounding
@@ -2554,6 +2232,346 @@ class Pipeline(Runnable[None, PipelineResult]):
             # a caller owns the sink (batch) or it opts out (_close_with_run).
             if _owns_sink:
                 await asyncio.to_thread(self._close_sink_quietly, sink)
+
+    # --- run()/arun() execution helpers ------------------------------------
+
+    def _resolve_run_config(
+        self,
+        override: RunnableConfig | None,
+        timeout: float | None,
+        max_retries: int | None,
+    ) -> RunnableConfig | None:
+        """Resolve config: explicit override > inline kwargs > pipeline-level config."""
+        if override is not None:
+            return override
+        if timeout is not None or max_retries is not None:
+            return RunnableConfig(
+                timeout=timeout if timeout is not None else 30,
+                max_retries=max_retries if max_retries is not None else 0,
+            )
+        return self._config
+
+    def _start_run(
+        self,
+        config: RunnableConfig | None,
+        *,
+        sink: BaseSink | None,
+        on_progress: ProgressCallback | None,
+        progress: bool | None,
+        on_retry: RetryCallback | None,
+        on_step_complete: StepCompleteCallback | None,
+        allow_spinner: bool,
+    ) -> tuple[_RunState, RunnableConfig | None]:
+        """Mint the run id, wire spinner/retry/progress observers, start the clock."""
+        run_id = new_id()
+        spinner: Spinner | None = None
+        if allow_spinner and should_auto_enable(on_progress, progress):
+            spinner = Spinner()
+            spinner.start()
+            on_progress = spinner
+        if on_retry is not None:
+            # Splice a user-supplied callback into config so the progress tracer
+            # composite picks it up alongside the stream emitter.
+            config = RunnableConfig(**(config or {}))
+            config["on_retry"] = on_retry
+        config = self._install_progress_tracer(config, on_progress, run_id)
+        state = _RunState(
+            run_id=run_id,
+            total_steps=len(self._steps),
+            sink=sink,
+            on_step_complete=on_step_complete,
+            spinner=spinner,
+            started_at_ts=time.time(),
+            started_at_mono=time.monotonic(),
+        )
+        return state, config
+
+    @staticmethod
+    def _check_pipeline_timeout(pipeline_timeout: float | None, started_at_mono: float) -> None:
+        """Raise PipelineTimeoutError once the end-to-end budget is spent."""
+        if pipeline_timeout is None:
+            return
+        elapsed = time.monotonic() - started_at_mono
+        if elapsed >= pipeline_timeout:
+            msg = f"Pipeline timeout exceeded after {elapsed:.1f}s (limit: {pipeline_timeout}s)"
+            raise PipelineTimeoutError(msg)
+
+    def _emit_serial_queued(self, state: _RunState) -> list[str]:
+        """Pre-allocate step ids and emit step.queued for every step but the first.
+
+        The ids let the queued events match the ids the steps carry once built;
+        the first step starts immediately, so it is never queued.
+        """
+        step_ids = [new_id() for _ in self._steps]
+        for idx, ps in enumerate(self._steps[1:], start=1):
+            self._emit_step_queued(
+                run_id=state.run_id,
+                step=Step(step_id=step_ids[idx], provider=ps.provider.name, model=ps.model),
+                ps=ps,
+                step_index=idx,
+                total_steps=state.total_steps,
+                reason="serial",
+            )
+        return step_ids
+
+    def _begin_sequential_step(
+        self,
+        state: _RunState,
+        index: int,
+        ps: _PipelineStep,
+        step_id: str,
+        prev_assets: list[Asset],
+        pipeline_timeout: float | None,
+    ) -> tuple[_StepContext, _PreparedStep]:
+        """Timeout-check, build and announce one sequential step."""
+        self._check_pipeline_timeout(pipeline_timeout, state.started_at_mono)
+        ctx = state.ctx(index)
+        prepared = self._build_or_prefail_step(
+            ps, index, state.completed_steps, prev_assets, step_id=step_id
+        )
+        logger.debug(
+            "Executing step %d/%d: %s/%s", index + 1, state.total_steps, ps.provider.name, ps.model
+        )
+        self._emit_step_start(ctx, prepared.step, ps)
+        if state.spinner is not None:
+            state.spinner.step_starting(
+                ps.provider.name,
+                ps.model,
+                prompt=prepared.step.prompt,
+                step_index=index,
+                total=state.total_steps,
+            )
+        return ctx, prepared
+
+    def _finish_sequential_step(
+        self, state: _RunState, index: int, result: Step, prev_assets: list[Asset]
+    ) -> tuple[list[Asset], bool]:
+        """Record a sequential step's result; return (next prev_assets, failed)."""
+        if state.spinner is not None:
+            state.spinner.step_done(ok=result.status == StepStatus.SUCCEEDED)
+        state.completed_steps.append(result)
+        self._report_step_complete(state, index, result)
+        if result.status == StepStatus.SUCCEEDED:
+            if self._chain:
+                prev_assets = list(result.assets)
+        elif result.status == StepStatus.FAILED:
+            if self._chain:
+                prev_assets = []
+            logger.warning("Step %d failed: %s", index + 1, result.error)
+            return prev_assets, True
+        return prev_assets, False
+
+    def _report_step_complete(self, state: _RunState, index: int, result: Step) -> None:
+        """Sink eager-transfer hook, on_step_complete callback and stream event."""
+        # Sinks without eager support (default) no-op here.
+        self._notify_sink_step_complete(state.sink, result, state.run_id, state.started_at_ts)
+        step_event = StepCompleteEvent(
+            step_index=index,
+            total_steps=state.total_steps,
+            step=result,
+            elapsed_sec=time.monotonic() - state.started_at_mono,
+        )
+        self._call_user_callback(state.on_step_complete, step_event, "on_step_complete")
+        self._emit_step_complete_event(step_event, state.run_id)
+
+    def _run_sequential(
+        self,
+        state: _RunState,
+        config: RunnableConfig | None,
+        fail_fast: bool,
+        pipeline_timeout: float | None,
+    ) -> None:
+        """Run steps in order; each step's outputs may feed the next (chain)."""
+        step_ids = self._emit_serial_queued(state)
+        prev_assets: list[Asset] = []
+        for i, ps in enumerate(self._steps):
+            ctx, prepared = self._begin_sequential_step(
+                state, i, ps, step_ids[i], prev_assets, pipeline_timeout
+            )
+            # Input-resolution prefail handling is shared; the runner call
+            # site only differs in sync vs async provider invocation.
+            if prepared.prefailed:
+                result = self._record_prefailed_step(prepared.step, ctx)
+            else:
+                result = self._execute_step(ps, prepared.step, config, ctx)
+            prev_assets, failed = self._finish_sequential_step(state, i, result, prev_assets)
+            if failed and fail_fast:
+                break
+
+    async def _arun_sequential(
+        self,
+        state: _RunState,
+        config: RunnableConfig | None,
+        fail_fast: bool,
+        pipeline_timeout: float | None,
+    ) -> None:
+        """Async twin of :meth:`_run_sequential`."""
+        step_ids = self._emit_serial_queued(state)
+        prev_assets: list[Asset] = []
+        for i, ps in enumerate(self._steps):
+            ctx, prepared = self._begin_sequential_step(
+                state, i, ps, step_ids[i], prev_assets, pipeline_timeout
+            )
+            if prepared.prefailed:
+                result = self._record_prefailed_step(prepared.step, ctx)
+            else:
+                result = await self._execute_step_async(ps, prepared.step, config, ctx)
+            prev_assets, failed = self._finish_sequential_step(state, i, result, prev_assets)
+            if failed and fail_fast:
+                break
+
+    async def _arun_concurrent(
+        self,
+        state: _RunState,
+        config: RunnableConfig | None,
+        fail_fast: bool,
+        pipeline_timeout: float | None,
+        max_concurrency: int | None,
+    ) -> None:
+        """Run independent steps concurrently; fail_fast cancels the rest on failure."""
+        # external_inputs is the only input source legal in concurrent mode
+        # (input_from / chain force sequential); thread it through so
+        # multimodal first-step calls work.
+        steps_and_models = [(ps, self._build_step(ps, ps.external_inputs)) for ps in self._steps]
+
+        # Check the pipeline timeout BEFORE announcing any step — otherwise a
+        # run that never actually starts a step still emits step.started,
+        # making an aborted run look like it was underway (#85).
+        self._check_pipeline_timeout(pipeline_timeout, state.started_at_mono)
+        for idx, (ps, step) in enumerate(steps_and_models):
+            self._emit_step_start(state.ctx(idx), step, ps)
+
+        concurrency = max_concurrency or self._max_concurrency
+        sem = asyncio.Semaphore(concurrency) if concurrency else None
+        step_positions = {step.step_id: idx for idx, (_, step) in enumerate(steps_and_models)}
+
+        def _ctx_for(step: Step) -> _StepContext:
+            return state.ctx(step_positions[step.step_id])
+
+        coro: Awaitable[list[Step]]
+        if fail_fast:
+            coro = self._gather_fail_fast(
+                steps_and_models,
+                config,
+                _ctx_for,
+                semaphore=sem,
+                run_id=state.run_id,
+                total_steps=state.total_steps,
+            )
+        else:
+            coro = asyncio.gather(
+                *(
+                    self._execute_step_bounded(
+                        ps, step, config, _ctx_for(step), sem, state.run_id, state.total_steps
+                    )
+                    for ps, step in steps_and_models
+                )
+            )
+        results = await self._await_within_pipeline_timeout(
+            coro, pipeline_timeout, state.started_at_mono
+        )
+        state.completed_steps.extend(results)
+
+        # Per-step callbacks fire after all steps complete. Eager-transfer
+        # sinks see little speedup here (everything already finished) — the
+        # hook pays off in sequential mode; it still fires for consistency.
+        for idx, step_result in enumerate(state.completed_steps):
+            self._report_step_complete(state, idx, step_result)
+
+    @staticmethod
+    async def _await_within_pipeline_timeout(
+        coro: Awaitable[list[Step]], pipeline_timeout: float | None, started_at_mono: float
+    ) -> list[Step]:
+        """Await ``coro`` bounded by whatever is left of the pipeline budget."""
+        if pipeline_timeout is None:
+            return await coro
+        remaining = pipeline_timeout - (time.monotonic() - started_at_mono)
+        if remaining <= 0:
+            # Never started: close the coroutine / cancel the gather so no
+            # step runs after the run has already been reported as failed.
+            if inspect.iscoroutine(coro):
+                coro.close()
+            elif isinstance(coro, asyncio.Future):
+                coro.cancel()
+            msg = (
+                f"Pipeline timeout exceeded before concurrent launch (limit: {pipeline_timeout}s)"
+            )
+            raise PipelineTimeoutError(msg)
+        try:
+            return await asyncio.wait_for(coro, timeout=remaining)
+        except TimeoutError:
+            elapsed = time.monotonic() - started_at_mono
+            msg = f"Pipeline timeout exceeded after {elapsed:.1f}s (limit: {pipeline_timeout}s)"
+            raise PipelineTimeoutError(msg) from None
+
+    async def _execute_step_bounded(
+        self,
+        ps: _PipelineStep,
+        step: Step,
+        config: RunnableConfig | None,
+        ctx: _StepContext,
+        semaphore: asyncio.Semaphore | None,
+        run_id: str | None,
+        total_steps: int,
+    ) -> Step:
+        """Run one concurrent step, holding ``semaphore`` when set.
+
+        Emits step.queued only when the step actually has to wait, so the
+        event signals capacity-bound delay rather than plain dispatch.
+        """
+        if semaphore is None:
+            return await self._execute_step_async(ps, step, config, ctx)
+        if semaphore.locked() and run_id is not None:
+            self._emit_step_queued(
+                run_id=run_id,
+                step=step,
+                ps=ps,
+                step_index=ctx.step_index,
+                total_steps=total_steps,
+                reason="concurrency_limit",
+            )
+        async with semaphore:
+            return await self._execute_step_async(ps, step, config, ctx)
+
+    def _finalize_completed_run(self, state: _RunState) -> PipelineResult:
+        """Finalize a run whose step loop finished (normally or via fail_fast)."""
+        pipeline_result = self._finalize(
+            state.completed_steps, state.sink, state.run_id, state.started_at_ts
+        )
+        logger.info(
+            "Pipeline complete: status=%s, run_id=%s",
+            pipeline_result.run.status,
+            pipeline_result.run.run_id,
+        )
+        return pipeline_result
+
+    def _end_run(
+        self,
+        state: _RunState,
+        pipeline_result: PipelineResult | None,
+        abort_message: str | None,
+    ) -> None:
+        """Emit pipeline_end and stop the spinner; runs in run()/arun()'s finally.
+
+        Guarantees on_run_end fires — covers timeouts, cancellation and bugs in
+        _finalize. A run that aborted before _finalize is always reported
+        FAILED, never inferred as COMPLETED from an empty or all-succeeded
+        step prefix (#85).
+        """
+        self._emit_pipeline_end(
+            pipeline_result
+            or self._finalize(
+                state.completed_steps,
+                None,
+                state.run_id,
+                state.started_at_ts,
+                force_status=RunStatus.FAILED,
+            ),
+            state.run_id,
+            message=abort_message,
+        )
+        if state.spinner is not None:
+            state.spinner.stop()
 
     def _make_failed_step(
         self, ps: _PipelineStep, exc: Exception, *, step_id: str | None = None
@@ -2594,25 +2612,12 @@ class Pipeline(Runnable[None, PipelineResult]):
         # step.failed event won't correlate with its own step.started (#86).
         task_step: dict[asyncio.Task, Step] = {}
 
-        async def _run(ps: _PipelineStep, step: Step) -> Step:
-            if semaphore:
-                if semaphore.locked() and run_id is not None:
-                    # Mirror _sem_execute's queued emission so fail-fast and
-                    # the gather path stay observably equivalent.
-                    self._emit_step_queued(
-                        run_id=run_id,
-                        step=step,
-                        ps=ps,
-                        step_index=ctx_for(step).step_index,
-                        total_steps=total_steps,
-                        reason="concurrency_limit",
-                    )
-                async with semaphore:
-                    return await self._execute_step_async(ps, step, config, ctx_for(step))
-            return await self._execute_step_async(ps, step, config, ctx_for(step))
-
         for idx, (ps, step) in enumerate(steps_and_models):
-            t = asyncio.create_task(_run(ps, step))
+            t = asyncio.create_task(
+                self._execute_step_bounded(
+                    ps, step, config, ctx_for(step), semaphore, run_id, total_steps
+                )
+            )
             tasks.append(t)
             task_index[t] = idx
             task_ps[t] = ps
@@ -2649,27 +2654,35 @@ class Pipeline(Runnable[None, PipelineResult]):
         # Collect results from all tasks — cancelled tasks get FAILED placeholders
         for t in tasks:
             idx = task_index[t]
-            if idx in results:
-                continue
-            if t.cancelled():
-                ps_cancelled = task_ps[t]
-                step = self._build_step(
-                    ps_cancelled, ps_cancelled.external_inputs, step_id=task_step[t].step_id
-                )
-                step.status = StepStatus.FAILED
-                step.error = "Step cancelled due to fail-fast after prior step failure"
-                results[idx] = step
-            elif t.done():
-                try:
-                    results[idx] = t.result()
-                except Exception as exc:
-                    logger.debug("Task %d failed", idx)
-                    results[idx] = self._make_failed_step(
-                        task_ps[t], exc, step_id=task_step[t].step_id
-                    )
+            if idx not in results:
+                leftover = self._fail_fast_leftover(t, task_ps[t], task_step[t])
+                if leftover is not None:
+                    results[idx] = leftover
 
         # Return in original order
         return [results[i] for i in sorted(results)]
+
+    def _fail_fast_leftover(
+        self, task: asyncio.Task, ps: _PipelineStep, announced: Step
+    ) -> Step | None:
+        """Result for a task still unsettled when fail-fast stopped collecting.
+
+        Placeholders reuse the announced step_id so step.failed correlates
+        with its step.started (#86). Returns None for a task that never
+        finished, which drops it from the results as before.
+        """
+        if task.cancelled():
+            step = self._build_step(ps, ps.external_inputs, step_id=announced.step_id)
+            step.status = StepStatus.FAILED
+            step.error = "Step cancelled due to fail-fast after prior step failure"
+            return step
+        if not task.done():
+            return None
+        try:
+            return task.result()
+        except Exception as exc:
+            logger.debug("Fail-fast task for step %s failed", announced.step_id)
+            return self._make_failed_step(ps, exc, step_id=announced.step_id)
 
     @staticmethod
     def _resolve_prompt(

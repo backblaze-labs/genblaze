@@ -169,7 +169,7 @@ def _slug(issues: list[int]) -> str:
     return "issues-" + "-".join(str(n) for n in sorted(issues))
 
 
-def build_plan(scout: list[dict], config: Config | None = None) -> Plan:
+def build_plan(scout: list[dict], config: Config | None = None) -> Plan:  # noqa: C901  # #26 baseline (score 26)
     """Turn scout results into a deterministic, dependency-ordered cluster plan.
 
     Pure function — no I/O, no clock, no git — so it is fully unit-testable.

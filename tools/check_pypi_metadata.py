@@ -80,7 +80,7 @@ def _markdown_target_issue_kind(target: str) -> str | None:
     return "relative markdown link"
 
 
-def _iter_inline_markdown_targets(line: str) -> list[str]:
+def _iter_inline_markdown_targets(line: str) -> list[str]:  # noqa: C901  # #26 baseline (score 20)
     """Return inline Markdown link targets from ``line``.
 
     This intentionally implements only the syntax shape this gate needs:
@@ -298,7 +298,7 @@ def _check_readme_links(path: Path, readme: object) -> list[str]:
     return link_issues
 
 
-def _check_package(path: Path) -> list[str]:
+def _check_package(path: Path) -> list[str]:  # noqa: C901  # #26 baseline (score 17)
     """Return a list of human-readable issues found in ``path`` (empty
     list = clean)."""
     raw = tomllib.loads(path.read_text(encoding="utf-8"))

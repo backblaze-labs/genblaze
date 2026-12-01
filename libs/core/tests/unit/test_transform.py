@@ -397,3 +397,53 @@ def test_transform_in_pipeline_chain(mock_dns, mock_run, mock_which):
     assert result.run.steps[0].status == StepStatus.SUCCEEDED
     assert result.run.steps[1].status == StepStatus.SUCCEEDED
     assert result.run.steps[1].assets[0].width == 640
+
+
+# --- Output metadata carry-over (characterization, #26) ---
+
+_A = AudioMetadata(codec="mp3", channels=2, sample_rate=44100)
+# Stream-level fields only: geometry ops rebuild VideoMetadata without them.
+_VS = VideoMetadata(codec="h264", frame_rate=30.0, has_audio=True)
+_VF = VideoMetadata(
+    codec="h264", frame_rate=30.0, has_audio=True, bitrate=5_000_000, resolution="1080p"
+)
+
+
+def _rich_video() -> Asset:
+    asset = _make_video_asset()
+    asset.video = _VF.model_copy()
+    return asset
+
+
+@pytest.mark.parametrize(
+    ("operation", "make_input", "params", "expected"),
+    [
+        ("resize", _rich_video, {"width": 640, "height": 360}, (640, 360, 15.0, _VS, None)),
+        ("crop", _rich_video, {"width": 100, "height": 50}, (100, 50, 15.0, _VS, None)),
+        ("resize", _make_audio_asset, {"width": 640, "height": 360}, (640, 360, 60.0, None, None)),
+        ("overlay_text", _rich_video, {"text": "hi"}, (1920, 1080, 15.0, _VF, None)),
+        ("audio_normalize", _rich_video, {}, (1920, 1080, 15.0, _VF, None)),
+        ("audio_normalize", _make_audio_asset, {}, (None, None, 60.0, None, _A)),
+        ("convert_format", _rich_video, {"format": "webm"}, (1920, 1080, 15.0, None, None)),
+    ],
+)  # fmt: skip
+@patch(f"{_UTILS}.shutil.which", return_value="/usr/bin/ffmpeg")
+@patch(f"{_UTILS}.subprocess.run")
+def test_output_metadata_carried_per_operation(
+    mock_run, mock_which, tmp_path, operation, make_input, params, expected
+):
+    mock_run.return_value = MagicMock(returncode=0, stderr=b"")
+    out_path = tmp_path / "out.bin"
+    out_path.write_bytes(b"x")
+    step = _make_step(operation, make_input(), **params)
+
+    with patch("genblaze_core.providers.transform.get_output_path", return_value=out_path):
+        (asset,) = FFmpegTransform(output_dir=tmp_path).generate(step).assets
+
+    assert (asset.width, asset.height, asset.duration, asset.video, asset.audio) == expected
+    # Copies, never the input's own metadata objects.
+    source = step.inputs[0]
+    if asset.video is not None:
+        assert asset.video is not source.video
+    if asset.audio is not None:
+        assert asset.audio is not source.audio

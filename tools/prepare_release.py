@@ -479,7 +479,7 @@ def parse_overrides(pairs: list[str], flag: str) -> dict[str, str]:
     return result
 
 
-def build_plan(
+def build_plan(  # noqa: C901  # #26 baseline (score 19)
     repo_root: Path,
     *,
     set_overrides: dict[str, str] | None = None,

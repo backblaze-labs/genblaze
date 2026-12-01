@@ -25,12 +25,22 @@ target-version = "py311"
 line-length = 99
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "S"]
+select = ["E", "F", "I", "UP", "B", "S", "C901"]
 ignore = [
     "S101",  # assert is fine in tests
     "S603",  # subprocess without shell=True is fine
     "S607",  # partial path to executable is fine
 ]
+
+# Complexity gate (#26): a new or edited function may not exceed this
+# cyclomatic complexity. Lower it as hotspots shrink. To list everything over
+# ruff's default of 10:
+#   ruff check libs cli tools examples --select C901 \
+#     --config lint.mccabe.max-complexity=10
+# Functions already over the gate when it landed carry
+# `# noqa: C901  # #26 baseline (score N)`; `grep -rn "#26 baseline"` lists them.
+[tool.ruff.lint.mccabe]
+max-complexity = 15
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["S101", "S106"]
