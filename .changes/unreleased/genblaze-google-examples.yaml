@@ -1,0 +1,7 @@
+component: genblaze-google
+kind: Changed
+body: |-
+  `examples/imagen_pipeline.py` is replaced by
+    `examples/gemini_image_pipeline.py`, and `examples/veo_video_pipeline.py`
+    now runs on Vertex AI.
+time: '2026-11-30T00:00:23Z'

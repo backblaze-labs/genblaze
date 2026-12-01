@@ -10,6 +10,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 from genblaze_core.providers import ValidationOutcome
 
+# ImagenProvider is deprecated; its warning is asserted in test_imagen_provider.
+pytestmark = pytest.mark.filterwarnings("ignore:Google shut down every Imagen model:FutureWarning")
+
 
 @pytest.fixture
 def imagen_provider():

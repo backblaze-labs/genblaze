@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tempfile
+import warnings
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -10,6 +11,9 @@ from genblaze_core.exceptions import ProviderError
 from genblaze_core.models.enums import StepStatus
 from genblaze_core.models.step import Step
 from genblaze_core.testing import ProviderComplianceTests
+
+# ImagenProvider is deprecated; the dedicated warning test re-enables it.
+pytestmark = pytest.mark.filterwarnings("ignore:Google shut down every Imagen model:FutureWarning")
 
 
 @pytest.fixture
@@ -176,3 +180,28 @@ class TestImagenCompliance(ProviderComplianceTests):
             model="imagen-3.0-generate-002",
             prompt="test prompt",
         )
+
+
+# --- Upstream shutdown ---
+
+
+def test_construction_warns_that_imagen_is_shut_down():
+    """Google shut down every Imagen model on 2026-08-17 (Gemini API and
+    Vertex); constructing the provider warns once, naming the replacement."""
+    from genblaze_google.imagen import ImagenProvider
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        ImagenProvider(api_key="k")
+    found = [w for w in caught if issubclass(w.category, FutureWarning)]
+    assert len(found) == 1
+    # Attributed to the caller's line, not genblaze_core's metaclass __call__.
+    assert found[0].filename == __file__
+    assert "2026-08-17" in str(found[0].message)
+    assert "GeminiImageProvider" in str(found[0].message)
+
+
+def test_imagen_family_advertises_no_live_slugs():
+    from genblaze_google._families import GOOGLE_IMAGEN_FAMILY
+
+    assert GOOGLE_IMAGEN_FAMILY.example_slugs == ()

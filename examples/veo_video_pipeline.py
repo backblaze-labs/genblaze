@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
 """Example: Google Veo video generation pipeline.
 
-Generates a video using Google Veo and captures full provenance in a manifest.
+Generates a video using Google Veo on Vertex AI and captures full provenance
+in a manifest.
 
-Models:
-    - veo-2.0-generate-001: Stable, cost-effective
-    - veo-3.0-generate-001: GA, generates video with synchronized audio
-    - veo-3.0-fast-generate-001: GA, faster variant
+Models (Vertex AI GA):
+    - veo-3.1-generate-001: Generates video with synchronized audio
+    - veo-3.1-fast-generate-001: Faster variant
 
-Auth options:
-    - Gemini API: Set GEMINI_API_KEY env var
-    - Vertex AI: Pass project="your-gcp-project"
+Veo is served only on Vertex AI. Google shut down every Veo model on the
+Gemini API (veo-2.0/3.0 on 2026-06-30, the veo-3.1 previews on 2026-10-22).
 
 Usage:
-    export GEMINI_API_KEY=...
+    gcloud auth application-default login
+    export GOOGLE_CLOUD_PROJECT=your-gcp-project
     python examples/veo_video_pipeline.py
 """
+
+import os
+import sys
 
 from genblaze_core import Modality, Pipeline
 
@@ -23,18 +26,18 @@ from genblaze_core import Modality, Pipeline
 def main() -> None:
     from genblaze_google import VeoProvider
 
-    # Gemini API auth (simplest)
-    provider = VeoProvider()
+    project = os.environ.get("GOOGLE_CLOUD_PROJECT")
+    if not project:
+        sys.exit("Set GOOGLE_CLOUD_PROJECT to your GCP project ID (Veo runs on Vertex AI only).")
 
-    # Or Vertex AI auth:
-    # provider = VeoProvider(project="my-gcp-project", location="us-central1")
+    provider = VeoProvider(project=project, location="us-central1")
 
     # Generate an 8-second video at 720p, 16:9
     run, manifest = (
         Pipeline("veo-demo", project_id="examples")
         .step(
             provider,
-            model="veo-3.0-generate-001",
+            model="veo-3.1-generate-001",
             prompt=(
                 "A time-lapse of a coral reef coming to life, with colorful fish "
                 "swimming through vibrant coral formations, natural ocean lighting"

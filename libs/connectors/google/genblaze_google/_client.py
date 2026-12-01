@@ -10,6 +10,7 @@ copies of both methods; ``GeminiImageProvider`` would have made it a third.
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING, Any
 
 from genblaze_core.exceptions import ProviderError
@@ -38,6 +39,17 @@ class GoogleClientMixin:
     def close(self) -> None:
         """Release the lazily built genai client."""
         self._release_client()
+
+    def _uses_vertex(self) -> bool:
+        """True when the client this provider builds targets Vertex AI.
+
+        Mirrors google-genai: an explicit ``project`` selects Vertex, and so
+        does ``GOOGLE_GENAI_USE_VERTEXAI`` set to ``true``/``1`` on a
+        project-less client.
+        """
+        if self._project:
+            return True
+        return os.environ.get("GOOGLE_GENAI_USE_VERTEXAI", "0").lower() in ("true", "1")
 
     def _get_client(self) -> Any:
         if self._client is None:

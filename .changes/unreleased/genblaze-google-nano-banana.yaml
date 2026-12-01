@@ -1,0 +1,9 @@
+component: genblaze-google
+kind: Added
+body: |-
+  `gemini-nano-banana-2.1`, Google's recommended image model, to
+    `GeminiImageProvider`. Its ID has no `-image` segment, so the family
+    pattern now also matches `gemini-nano-banana-*`. The advertised examples
+    add `gemini-3-pro-image` and `gemini-3.1-flash-lite-image`;
+    `gemini-2.5-flash-image` retires 2027-03-15.
+time: '2026-11-30T00:00:22Z'

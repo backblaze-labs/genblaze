@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -12,6 +13,11 @@ from genblaze_core.exceptions import ProviderError
 from genblaze_core.models.enums import StepStatus
 from genblaze_core.models.step import Step
 from genblaze_core.testing import ProviderComplianceTests
+
+# Legacy API-key paths warn; the dedicated warning tests re-enable it.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:Google shut down Veo on the Gemini API:FutureWarning"
+)
 
 
 def _make_completed_operation():
@@ -657,3 +663,55 @@ class TestVeoCompliance(ProviderComplianceTests):
             model="veo-2.0-generate-001",
             prompt="test prompt",
         )
+
+
+# --- Gemini API Veo shutdown: Vertex is the only live Veo path ---
+
+
+def _future_warnings_on_construct(**kwargs) -> list[warnings.WarningMessage]:
+    from genblaze_google import VeoProvider
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        VeoProvider(**kwargs)
+    return [w for w in caught if issubclass(w.category, FutureWarning)]
+
+
+def test_gemini_api_client_warns_that_veo_moved_to_vertex(monkeypatch):
+    """Google shut down every Veo model on the Gemini API; an API-key client
+    warns once at construction, naming Vertex and the replacement model."""
+    monkeypatch.delenv("GOOGLE_GENAI_USE_VERTEXAI", raising=False)
+    caught = _future_warnings_on_construct(api_key="k")
+    assert len(caught) == 1
+    # Attributed to the caller's line, not genblaze_core's metaclass __call__.
+    assert caught[0].filename == __file__
+    message = str(caught[0].message)
+    assert "project=" in message
+    assert "GOOGLE_GENAI_USE_VERTEXAI=true" in message
+    assert "GOOGLE_CLOUD_PROJECT" in message
+    assert "gemini-omni-1.2-flash" in message
+
+
+def test_vertex_project_does_not_warn(monkeypatch):
+    monkeypatch.delenv("GOOGLE_GENAI_USE_VERTEXAI", raising=False)
+    assert _future_warnings_on_construct(project="my-project") == []
+
+
+@pytest.mark.parametrize("value", ["true", "True", "1"])
+def test_vertex_env_flag_does_not_warn(monkeypatch, value):
+    """google-genai routes a project-less client to Vertex when
+    GOOGLE_GENAI_USE_VERTEXAI is set, so that client is on the live path."""
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", value)
+    assert _future_warnings_on_construct() == []
+
+
+def test_vertex_env_flag_with_api_key_does_not_warn(monkeypatch):
+    """The env flag wins over an api_key, as in google-genai, so the client
+    still targets Vertex and stays silent."""
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
+    assert _future_warnings_on_construct(api_key="k") == []
+
+
+def test_vertex_env_flag_false_still_warns(monkeypatch):
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "0")
+    assert len(_future_warnings_on_construct()) == 1

@@ -620,28 +620,27 @@ sora.models.register_pricing("sora-2-pro", per_second(RATE))  # RATE: confirm fi
 
 ## Google
 
-**Source:** `_VEO_PER_SECOND_RATES` in `genblaze_google/provider.py` and
-`_IMAGEN_PER_IMAGE_RATES` in `genblaze_google/imagen.py` prior to
-`genblaze-core 0.3.0`. Starting with this release the standalone
-`genblaze_google.chat()` helper returns `cost_usd=None` unconditionally —
-compute cost from `tokens_in`/`tokens_out` and your own rates if needed.
-**Snapshot date:** 2026-05-05.
+**Rates:** intentionally unfilled. The standalone `genblaze_google.chat()`
+helper returns `cost_usd=None` unconditionally — compute cost from
+`tokens_in`/`tokens_out` and your own rates if needed.
 **Verify at:** [ai.google.dev/pricing](https://ai.google.dev/pricing)
 and [cloud.google.com/vertex-ai/generative-ai/pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing).
 
 Veo bills per-second of generated video — multiply the rate by the
-requested `duration_seconds` and the number of returned clips.
-Imagen bills flat per-image.
+requested `duration_seconds` and the number of returned clips. Gemini
+image models bill flat per-image. Google shut down Imagen (2026-08-17) and
+every Veo model on the Gemini API, so the live surfaces are Veo 3.1 on
+Vertex AI and the Gemini image line. No verified rates ship for them here:
+fill each dictionary from the pricing pages above before registering it.
 
 ```python
 from genblaze_core.providers import PricingContext, PricingStrategy, per_unit
-from genblaze_google import ImagenProvider, VeoProvider
+from genblaze_google import GeminiImageProvider, VeoProvider
 
-# --- Veo (USD per second of generated video) ---
+# --- Veo on Vertex AI (USD per second of generated video) ---
 VEO_PER_SECOND_RATES: dict[str, float] = {
-    "veo-2.0-generate-001": 0.35,
-    "veo-3.0-generate-001": 0.50,
-    "veo-3.0-fast-generate-001": 0.25,
+    # "veo-3.1-generate-001": <USD>,
+    # "veo-3.1-fast-generate-001": <USD>,
 }
 
 
@@ -664,23 +663,23 @@ def per_second_by_model(rate: float) -> PricingStrategy:
     return _strategy
 
 
-veo = VeoProvider(api_key="...")
+veo = VeoProvider(project="my-gcp-project")
 for slug, rate in VEO_PER_SECOND_RATES.items():
     veo.models.register_pricing(slug, per_second_by_model(rate))
 
 
-# --- Imagen (flat USD per generated image) ---
-IMAGEN_PER_IMAGE_RATES: dict[str, float] = {
-    "imagen-3.0-generate-002": 0.04,
-    "imagen-3.0-fast-generate-001": 0.02,
+# --- Gemini image (flat USD per generated image) ---
+GEMINI_IMAGE_PER_IMAGE_RATES: dict[str, float] = {
+    # "gemini-nano-banana-2.1": <USD>,
+    # "gemini-3-pro-image": <USD>,
 }
 
-imagen = ImagenProvider(api_key="...")
-for slug, rate in IMAGEN_PER_IMAGE_RATES.items():
-    imagen.models.register_pricing(slug, per_unit(rate))
+gemini_image = GeminiImageProvider(api_key="...")
+for slug, rate in GEMINI_IMAGE_PER_IMAGE_RATES.items():
+    gemini_image.models.register_pricing(slug, per_unit(rate))
 ```
 
-Future `veo-N` and `imagen-N` slugs match the family patterns
+Future `veo-N`, `gemini-*-image` and `gemini-nano-banana-*` slugs match the family patterns
 automatically; extend the rate dictionaries and re-register as new
 models ship. `client.models.get(slug)` is the authoritative liveness
 check — preflight surfaces dead/unauthorized slugs as `NOT_FOUND`

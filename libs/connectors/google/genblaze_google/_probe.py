@@ -34,8 +34,8 @@ def google_models_get_probe(slug: str, *, client: Any) -> LiveProbeResult:
     """Run ``client.models.get(model=slug)`` and classify the outcome.
 
     Args:
-        slug: Model id as the user passes it (``veo-3.0-generate-001``,
-            ``imagen-3.0-generate-002``, …).
+        slug: Model id as the user passes it (``veo-3.1-generate-001``,
+            ``gemini-nano-banana-2.1``, …).
         client: Pre-built ``google.genai.Client``. The provider's lazy
             ``_get_client()`` is the supplier.
     """

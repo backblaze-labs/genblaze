@@ -5,6 +5,12 @@ from __future__ import annotations
 import pytest
 from genblaze_google import GeminiImageProvider, ImagenProvider, VeoProvider
 
+# Legacy providers warn at construction; asserted in their own test modules.
+pytestmark = [
+    pytest.mark.filterwarnings("ignore:Google shut down Veo on the Gemini API:FutureWarning"),
+    pytest.mark.filterwarnings("ignore:Google shut down every Imagen model:FutureWarning"),
+]
+
 
 class _FakeClient:
     def __init__(self) -> None:

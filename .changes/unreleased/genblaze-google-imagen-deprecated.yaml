@@ -1,0 +1,8 @@
+component: genblaze-google
+kind: Deprecated
+body: |-
+  `ImagenProvider`. Google shut down every Imagen model on 2026-08-17, on
+    both the Gemini API and Vertex AI. The provider emits a `FutureWarning` at
+    construction and will be removed in the next minor release; use
+    `GeminiImageProvider`.
+time: '2026-11-30T00:00:21Z'

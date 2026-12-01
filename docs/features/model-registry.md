@@ -200,7 +200,7 @@ outcomes `validate_model()` returns.
 | Tier | Meaning | Example connectors |
 |---|---|---|
 | `NATIVE` | Authoritative `GET /models` (or equivalent) covering the provider's full surface. Family-matched slugs upgrade to `OK_AUTHORITATIVE` iff they appear in the live discovery cache | OpenAI (TTS / DALL-E / Sora), ElevenLabs TTS, Replicate, NVIDIA chat |
-| `PARTIAL` | Catalog exists but doesn't enumerate every endpoint, or per-slug probing is the authoritative path. PARTIAL providers cannot return `OK_AUTHORITATIVE` from family-match alone — they need a `FamilyProbe` (or fall back to `OK_PROVISIONAL`) | NVIDIA generative endpoints, GMICloud, Google (Veo / Imagen) |
+| `PARTIAL` | Catalog exists but doesn't enumerate every endpoint, or per-slug probing is the authoritative path. PARTIAL providers cannot return `OK_AUTHORITATIVE` from family-match alone — they need a `FamilyProbe` (or fall back to `OK_PROVISIONAL`) | NVIDIA generative endpoints, GMICloud, Google (Veo / Imagen, deprecated) |
 | `NONE` | No catalog API. Family match returns `OK_PROVISIONAL`. The user owns slug freshness; the SDK is honest that it cannot verify | Decart, Runway, Luma, Stability-Audio, ElevenLabs SFX |
 
 Every provider class declares its tier as a class constant

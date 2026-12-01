@@ -24,6 +24,12 @@ from genblaze_core.providers import (
     ValidationSource,
 )
 
+# Legacy providers warn at construction; asserted in their own test modules.
+pytestmark = [
+    pytest.mark.filterwarnings("ignore:Google shut down Veo on the Gemini API:FutureWarning"),
+    pytest.mark.filterwarnings("ignore:Google shut down every Imagen model:FutureWarning"),
+]
+
 
 @pytest.fixture(autouse=True)
 def _patch_google_sdk():
@@ -181,6 +187,27 @@ class TestImagenFamily:
             assert provider._models.match_family(slug) is None, slug
 
 
+class TestGeminiImageFamily:
+    def test_examples_lead_with_google_recommended_model(self) -> None:
+        """Google recommends Nano Banana 2.1 for new projects."""
+        from genblaze_google._families import GOOGLE_GEMINI_IMAGE_FAMILY
+
+        assert GOOGLE_GEMINI_IMAGE_FAMILY.example_slugs[0] == "gemini-nano-banana-2.1"
+
+
+class TestVeoExampleSlugs:
+    def test_only_vertex_ga_veo_slugs_are_advertised(self) -> None:
+        """Veo 2.0/3.0 and the 3.1 previews are shut down; Vertex GA 3.1 is
+        the only live Veo surface."""
+        from genblaze_google._families import GOOGLE_VEO_FAMILY, GOOGLE_VEO_LEGACY_FAMILY
+
+        assert GOOGLE_VEO_FAMILY.example_slugs == (
+            "veo-3.1-generate-001",
+            "veo-3.1-fast-generate-001",
+        )
+        assert GOOGLE_VEO_LEGACY_FAMILY.example_slugs == ()
+
+
 # --- Family probe (client.models.get) ------------------------------------
 
 
@@ -308,63 +335,50 @@ class TestPricingPhaseOut:
 
 # --- Doc-drift guard (#233) -----------------------------------------------
 #
-# imagen-3.0-* left the catalog and 404s at preflight (see
-# GOOGLE_IMAGEN_FAMILY's example_slugs comment in _families.py), but the
-# tests above mock ``models.get`` to succeed, so a docs/example that still
-# references a delisted slug would grade OK_AUTHORITATIVE in CI while
-# actually being DEAD against the real API. This guards the example script
-# and the README quickstart directly against that drift.
+# The probe tests above mock ``models.get`` to succeed, so a doc or example
+# still naming a shut-down slug would grade OK_AUTHORITATIVE in CI while
+# being DEAD against the real API. These guard the example scripts and the
+# README quickstarts against that drift.
 #
-# Deliberately scoped to the *ImagenProvider* invocation specifically (not
-# "any live slug from any Google family anywhere in the file") — a loose
-# whole-file substring scan would pass even if the actual ImagenProvider
-# call still used a delisted slug, as long as a live Gemini-image slug
-# happened to appear elsewhere (e.g. in a docstring or a different section).
+# Scoped to the named provider's ``.step`` call specifically (not "any live
+# slug anywhere in the file") so a live slug elsewhere in the file can't
+# mask a dead one in the actual call.
 
 
-def _extract_imagen_model_slug(source: str) -> str | None:
-    """Parse ``source`` and return the ``model=`` kwarg passed to the first
-    ``.step(<ImagenProvider instance>, model=..., ...)`` call found, or
-    ``None``.
+def _extract_step_model_slug(source: str, provider_class: str) -> str | None:
+    """Return the ``model=`` kwarg of the first ``.step(<provider>, ...)``
+    call in ``source`` whose provider is ``provider_class``, or ``None``.
 
-    Handles both an inline ``.step(ImagenProvider(...), model=...)`` (as in
-    the README) and a variable bound to ``ImagenProvider(...)`` earlier and
-    passed by name (as in ``examples/imagen_pipeline.py``:
-    ``provider = ImagenProvider(...); .step(provider, model=...)``).
+    Handles an inline ``.step(Provider(...), model=...)`` (as in the README)
+    and a variable bound to ``Provider(...)`` earlier and passed by name (as
+    in the example scripts).
     """
     import ast
 
     tree = ast.parse(source)
 
-    # Track simple `name = ImagenProvider(...)` bindings anywhere in the module.
-    imagen_var_names: set[str] = set()
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Assign)
-            and isinstance(node.value, ast.Call)
-            and isinstance(node.value.func, ast.Name)
-            and node.value.func.id == "ImagenProvider"
-        ):
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    imagen_var_names.add(target.id)
+    def _is_provider_call(node: ast.expr) -> bool:
+        return (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == provider_class
+        )
 
-    def _is_imagen_provider_arg(arg: ast.expr) -> bool:
-        if (
-            isinstance(arg, ast.Call)
-            and isinstance(arg.func, ast.Name)
-            and arg.func.id == "ImagenProvider"
-        ):
-            return True
-        return isinstance(arg, ast.Name) and arg.id in imagen_var_names
+    bound_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and _is_provider_call(node.value):
+            bound_names.update(t.id for t in node.targets if isinstance(t, ast.Name))
 
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "step"
+            and node.args
+        ):
             continue
-        func = node.func
-        if not (isinstance(func, ast.Attribute) and func.attr == "step"):
-            continue
-        if not node.args or not _is_imagen_provider_arg(node.args[0]):
+        arg = node.args[0]
+        if not (_is_provider_call(arg) or (isinstance(arg, ast.Name) and arg.id in bound_names)):
             continue
         for kw in node.keywords:
             if kw.arg == "model" and isinstance(kw.value, ast.Constant):
@@ -372,54 +386,68 @@ def _extract_imagen_model_slug(source: str) -> str | None:
     return None
 
 
-class TestExampleScriptUsesLiveSlugs:
-    """The Imagen quickstart in the example script and the README must pass
-    a catalog-listed ``ImagenProvider`` slug, not a delisted one."""
+def _readme_quickstart(heading_prefix: str) -> str:
+    import pathlib
+    import re
 
-    def test_example_script_imagen_step_uses_live_slug(self) -> None:
-        import pathlib
+    readme = (pathlib.Path(__file__).resolve().parents[1] / "README.md").read_text()
+    # First ```python block under the heading, skipping other fenced blocks
+    # (e.g. a ```bash env setup) but never crossing into the next section.
+    match = re.search(
+        rf"## Quickstart — {re.escape(heading_prefix)}[^\n]*\n(?:(?!\n## ).)*?```python\n(.*?)```",
+        readme,
+        re.DOTALL,
+    )
+    assert match, f"no '{heading_prefix}' quickstart code block in the google README"
+    return match.group(1)
 
-        from genblaze_google._families import GOOGLE_IMAGEN_FAMILY
 
-        repo_root = pathlib.Path(__file__).resolve().parents[4]
-        example_path = repo_root / "examples" / "imagen_pipeline.py"
-        slug = _extract_imagen_model_slug(example_path.read_text())
+def _example_source(name: str) -> str:
+    import pathlib
 
-        assert slug is not None, (
-            f"could not find an ImagenProvider .step(model=...) call in {example_path}"
-        )
-        assert slug in GOOGLE_IMAGEN_FAMILY.example_slugs, (
-            f"{example_path} passes model={slug!r} to ImagenProvider, which is "
-            f"not a currently catalog-listed Imagen slug "
-            f"({GOOGLE_IMAGEN_FAMILY.example_slugs}). See issue #233."
-        )
+    return (pathlib.Path(__file__).resolve().parents[4] / "examples" / name).read_text()
 
-    def test_readme_imagen_quickstart_uses_live_slug(self) -> None:
-        import pathlib
-        import re
 
-        from genblaze_google._families import GOOGLE_IMAGEN_FAMILY
+_LIVE_SLUG_CASES = [
+    ("example", "gemini_image_pipeline.py", "GeminiImageProvider", "GOOGLE_GEMINI_IMAGE_FAMILY"),
+    ("readme", "Gemini-native", "GeminiImageProvider", "GOOGLE_GEMINI_IMAGE_FAMILY"),
+    ("example", "veo_video_pipeline.py", "VeoProvider", "GOOGLE_VEO_FAMILY"),
+    ("readme", "Veo", "VeoProvider", "GOOGLE_VEO_FAMILY"),
+]
 
-        repo_root = pathlib.Path(__file__).resolve().parents[4]
-        readme_path = repo_root / "libs" / "connectors" / "google" / "README.md"
-        readme = readme_path.read_text()
 
-        # The README has multiple fenced Python snippets (Veo, Imagen,
-        # Gemini-image quickstarts) — isolate the Imagen one specifically.
-        match = re.search(
-            r"## Quickstart — Imagen[^\n]*\n+```python\n(.*?)```",
-            readme,
-            re.DOTALL,
-        )
-        assert match, f"could not find an Imagen quickstart code block in {readme_path}"
-        slug = _extract_imagen_model_slug(match.group(1))
+@pytest.mark.parametrize(("kind", "where", "provider_class", "family_name"), _LIVE_SLUG_CASES)
+def test_docs_use_live_slugs(kind: str, where: str, provider_class: str, family_name: str) -> None:
+    from genblaze_google import _families
 
-        assert slug is not None, (
-            "could not find an ImagenProvider .step(model=...) call in the "
-            f"Imagen quickstart of {readme_path}"
-        )
-        assert slug in GOOGLE_IMAGEN_FAMILY.example_slugs, (
-            f"{readme_path}'s Imagen quickstart passes model={slug!r}, which "
-            f"is not a currently catalog-listed Imagen slug "
-            f"({GOOGLE_IMAGEN_FAMILY.example_slugs}). See issue #233."
-        )
+    family = getattr(_families, family_name)
+    source = _example_source(where) if kind == "example" else _readme_quickstart(where)
+    slug = _extract_step_model_slug(source, provider_class)
+
+    assert slug is not None, f"no {provider_class} .step(model=...) call in {kind} {where!r}"
+    assert slug in family.example_slugs, (
+        f"{kind} {where!r} passes model={slug!r} to {provider_class}, which is not a "
+        f"live slug ({family.example_slugs}). See issue #233."
+    )
+
+
+def test_examples_no_longer_call_imagen() -> None:
+    """Imagen is shut down, so no example script should construct it."""
+    import pathlib
+
+    examples = pathlib.Path(__file__).resolve().parents[4] / "examples"
+    offenders = [p.name for p in examples.glob("*.py") if "ImagenProvider(" in p.read_text()]
+    assert offenders == []
+
+
+def test_veo_example_exits_cleanly_without_project(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing GOOGLE_CLOUD_PROJECT must exit with a setup hint, not a bare
+    KeyError traceback."""
+    import pathlib
+    import runpy
+
+    monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
+    script = pathlib.Path(__file__).resolve().parents[4] / "examples" / "veo_video_pipeline.py"
+    with pytest.raises(SystemExit) as excinfo:
+        runpy.run_path(str(script), run_name="__main__")
+    assert "GOOGLE_CLOUD_PROJECT" in str(excinfo.value.code)

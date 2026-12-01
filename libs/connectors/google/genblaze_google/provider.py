@@ -12,7 +12,7 @@ via the family probe.
 **Pricing**: per-second-by-model rates were dropped in 0.3.0. See
 ``docs/reference/pricing-recipes.md`` for the canonical Veo recipe.
 
-Docs: https://ai.google.dev/gemini-api/docs/video
+Docs: https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/veo-video-generation
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 import tempfile
 import uuid
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -50,22 +51,27 @@ class VeoProvider(GoogleClientMixin, BaseProvider):
     """Provider adapter for Google Veo video generation.
 
     Models match the ``google-veo`` family (``^veo-``). Current GA
-    examples: ``veo-2.0-generate-001``, ``veo-3.0-generate-001``,
-    ``veo-3.0-fast-generate-001``.
+    examples (Vertex AI): ``veo-3.1-generate-001``,
+    ``veo-3.1-fast-generate-001``.
 
-    Supports both Gemini API (``api_key``) and Vertex AI
-    (``project``/``location``) auth.
+    Veo is served only on Vertex AI (``project``/``location``, or
+    ``GOOGLE_GENAI_USE_VERTEXAI=true``). Google shut down every Veo model on
+    the Gemini API (veo-2.0/3.0 on 2026-06-30, the veo-3.1 previews on
+    2026-10-22), so an API-key client emits a ``FutureWarning`` at
+    construction; Google's Gemini API replacement is
+    ``gemini-omni-1.2-flash``.
 
     Args:
-        api_key: Gemini API key. Falls back to GEMINI_API_KEY env var.
+        api_key: Legacy Gemini API key (falls back to GEMINI_API_KEY). Veo is
+            shut down on the Gemini API, so an API-key client emits a
+            ``FutureWarning``.
         project: GCP project ID for Vertex AI auth (mutually exclusive with api_key).
         location: GCP region for Vertex AI (default "us-central1").
         poll_interval: Seconds between operation polls (default 10).
-        output_dir: Directory for locally-saved video files. Both auth modes
-            materialize the generated video to a local ``file://`` asset —
-            Vertex returns bytes inline; Gemini downloads them from the Files
-            API (issue #263) — so ObjectStorageSink can upload to B2 without
-            Google auth (default: system temp).
+        output_dir: Directory for locally-saved video files. Vertex returns
+            the video bytes inline and they are written to a local ``file://``
+            asset, so ObjectStorageSink can upload to B2 without Google auth
+            (default: system temp). The Gemini API download path is legacy.
         models: Optional custom ``ModelRegistry`` — overrides the class default.
         retry_policy: Optional retry policy override.
         probe_cache_ttl: Per-instance probe-cache TTL.
@@ -127,6 +133,20 @@ class VeoProvider(GoogleClientMixin, BaseProvider):
         self._location = location
         self._output_dir = Path(output_dir) if output_dir else None
         self._client: Any = None
+        # FutureWarning, not DeprecationWarning: Python hides the latter
+        # outside __main__, and a dead upstream is an end-user problem.
+        if not self._uses_vertex():
+            warnings.warn(
+                "Google shut down Veo on the Gemini API (veo-2.0/3.0 on "
+                "2026-06-30, veo-3.1 previews on 2026-10-22), so API-key "
+                "requests will fail. Use Vertex AI with veo-3.1-generate-001: "
+                "pass VeoProvider(project=...), or set "
+                "GOOGLE_GENAI_USE_VERTEXAI=true with GOOGLE_CLOUD_PROJECT. "
+                "Google's Gemini API replacement is gemini-omni-1.2-flash.",
+                FutureWarning,
+                # 3, not 2: BaseProvider's metaclass __call__ adds a frame.
+                stacklevel=3,
+            )
 
     def normalize_params(self, params: dict, modality: Any = None) -> dict:
         """Map standard params to Veo-native names.

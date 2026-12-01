@@ -117,7 +117,10 @@ GOOGLE_VEO_LEGACY_FAMILY = ModelFamily(
         "Google Veo 2 — text-to-video generation. Does not render "
         "synchronized audio (use Veo 3+ via ``GOOGLE_VEO_FAMILY``)."
     ),
-    example_slugs=("veo-2.0-generate-001",),
+    # veo-2.0-generate-001 shut down 2026-06-30 on the Gemini API. The
+    # family is kept so any ``veo-2*`` slug keeps no-audio metadata rather
+    # than inheriting ``has_audio``; no live slug is advertised.
+    example_slugs=(),
     probe=google_models_get_probe,
 )
 
@@ -141,9 +144,12 @@ GOOGLE_VEO_FAMILY = ModelFamily(
         "synchronized audio. Catches every ``veo-`` slug not matched "
         "by ``GOOGLE_VEO_LEGACY_FAMILY``."
     ),
+    # Vertex GA only. Every Veo model on the Gemini API is shut down
+    # (veo-2.0/3.0 on 2026-06-30, the veo-3.1 previews on 2026-10-22);
+    # Google's Gemini API replacement is gemini-omni-1.2-flash.
     example_slugs=(
-        "veo-3.0-generate-001",
-        "veo-3.0-fast-generate-001",
+        "veo-3.1-generate-001",
+        "veo-3.1-fast-generate-001",
     ),
     probe=google_models_get_probe,
 )
@@ -158,35 +164,40 @@ GOOGLE_IMAGEN_FAMILY = ModelFamily(
         param_constraints=(_check_imagen_aspect_ratio,),
     ),
     description="Google Imagen family — text-to-image generation.",
-    # imagen-3.0-* left the catalog; imagen-4.0-* replaced them but are
-    # entitlement-gated in a way this probe can't see. See
-    # ImagenProvider.validate_model (#206).
-    example_slugs=(
-        "imagen-4.0-generate-001",
-        "imagen-4.0-fast-generate-001",
-    ),
+    # Google shut down every Imagen model on 2026-08-17 (Gemini API and
+    # Vertex), so no live slug is advertised. Kept until ImagenProvider is
+    # removed; use GOOGLE_GEMINI_IMAGE_FAMILY instead.
+    example_slugs=(),
     probe=google_models_get_probe,
 )
 
 
 # Gemini-native image models — a DIFFERENT wire shape from Imagen
 # (generateContent + inline base64 bytes, not :predict). The only image
-# path callable on a freshly created Gemini API key, since imagen-4.0-*
-# is entitlement-gated there (issue #205). ``.*`` before the required
-# "image" segment excludes chat models (gemini-2.5-flash) while still
-# matching the "-preview" suffixed slugs (gemini-3-pro-image-preview) —
-# anchoring with a trailing ``$`` would miss those.
+# path Google still serves now that Imagen is shut down. ``.*``
+# before the required "image" segment excludes chat models
+# (gemini-2.5-flash) while still matching "-preview" suffixed slugs
+# (gemini-3-pro-image-preview) — anchoring with a trailing ``$`` would miss
+# those. The Nano Banana 2.1 ID has no "image" segment
+# (gemini-nano-banana-2.1), hence the second alternative; its trailing "-"
+# requires a separator after the product name, so the bare
+# ``gemini-nano-banana`` doesn't match.
 GOOGLE_GEMINI_IMAGE_FAMILY = ModelFamily(
     name="google-gemini-image",
-    pattern=re.compile(r"^gemini-.*-image"),
+    pattern=re.compile(r"^gemini-(?:.*-image|nano-banana-)"),
     spec_template=ModelSpec(model_id="*", modality=Modality.IMAGE),
     description=(
         "Gemini-native image generation via generateContent — inline "
         "base64 bytes, not Imagen's :predict shape."
     ),
+    # Google recommends gemini-nano-banana-2.1 for new projects;
+    # gemini-2.5-flash-image retires 2027-03-15.
     example_slugs=(
-        "gemini-2.5-flash-image",
+        "gemini-nano-banana-2.1",
+        "gemini-3-pro-image",
         "gemini-3.1-flash-image",
+        "gemini-3.1-flash-lite-image",
+        "gemini-2.5-flash-image",
     ),
     # No reported entitlement gap for this family (issue #205) — plain
     # catalog-membership probe is sufficient.

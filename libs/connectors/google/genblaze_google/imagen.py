@@ -1,24 +1,26 @@
 """ImagenProvider — adapter for Google Imagen image generation.
 
+.. deprecated::
+    Google shut down every Imagen model on 2026-08-17, on both the Gemini
+    API and Vertex AI. Constructing the provider emits a ``FutureWarning``;
+    use ``GeminiImageProvider`` (e.g. ``gemini-nano-banana-2.1``). The class
+    will be removed in the next minor release.
+
 Synchronous API: client.models.generate_images() returns images directly.
 
 **Catalog architecture (genblaze-core 0.3.0):** the SDK ships the
 pattern-keyed ``google-imagen`` family (``^imagen-``) instead of a
 hardcoded slug list. Liveness comes from ``google_models_get_probe``
 (``client.models.get(model=slug)``), so dead slugs surface at preflight
-rather than mid-call. imagen-4.0-* are entitlement-gated in a way the probe
-can't see; ``ImagenProvider.validate_model`` explains how that's handled.
-If your account has no Imagen access, use ``GeminiImageProvider``.
-
-**Pricing**: per-image-by-model rates were dropped in 0.3.0. See
-``docs/reference/pricing-recipes.md`` for the canonical Imagen
-recipe.
+rather than mid-call. Every Imagen slug is shut down upstream; see the
+deprecation note above.
 
 Docs: https://ai.google.dev/gemini-api/docs/image-generation
 """
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -53,9 +55,8 @@ _FALLBACK = ModelSpec(model_id="*", modality=Modality.IMAGE)
 class ImagenProvider(GoogleClientMixin, SyncProvider):
     """Provider adapter for Google Imagen image generation.
 
-    Models match the ``google-imagen`` family (``^imagen-``). Current
-    examples: ``imagen-4.0-generate-001``, ``imagen-4.0-fast-generate-001``
-    (entitlement-gated; see ``validate_model``).
+    Models match the ``google-imagen`` family (``^imagen-``). Google shut
+    them all down on 2026-08-17; use ``GeminiImageProvider`` instead.
 
     Imagen returns image bytes directly (synchronous, not operation-based).
     Output is saved to files; use ObjectStorageSink for cloud upload.
@@ -117,6 +118,16 @@ class ImagenProvider(GoogleClientMixin, SyncProvider):
         self._location = location
         self._output_dir = Path(output_dir) if output_dir else None
         self._client: Any = None
+        warnings.warn(
+            "Google shut down every Imagen model on 2026-08-17 (Gemini API and "
+            "Vertex AI), so ImagenProvider requests will fail. Use "
+            "GeminiImageProvider with gemini-nano-banana-2.1 or "
+            "gemini-3-pro-image. ImagenProvider will be removed in the next "
+            "minor release.",
+            FutureWarning,
+            # 3, not 2: BaseProvider's metaclass __call__ adds a frame.
+            stacklevel=3,
+        )
 
     @staticmethod
     def _is_entitlement_gated(model_id: str) -> bool:

@@ -5,16 +5,16 @@ image bytes in ``candidates[].content.parts[].inline_data``, NOT the
 ``:predict`` shape ``ImagenProvider`` uses. Different wire shape, not a
 pattern widening of Imagen — see issue #205.
 
-**Why this provider exists:** a freshly created Gemini API key can't call
-``imagen-4.0-*`` (an entitlement gate; see ``ImagenProvider.validate_model``,
-#206). The Gemini-native ``*-image`` line (``gemini-2.5-flash-image``,
-``gemini-3.1-flash-image``, etc.) speaks ``generateContent`` instead of
-``:predict`` and has no reported entitlement gap, making it the only
-image path a new key can actually call.
+**Why this provider exists:** it is Google's only live image path. Google
+shut down every Imagen model on 2026-08-17. The Gemini-native line
+(``gemini-nano-banana-2.1``, ``gemini-3-pro-image``,
+``gemini-3.1-flash-image``, ``gemini-3.1-flash-lite-image`` and
+``gemini-2.5-flash-image``, which retires 2027-03-15) speaks
+``generateContent`` instead of ``:predict``.
 
 **Catalog architecture:** ships the pattern-keyed ``google-gemini-image``
-family (``^gemini-.*-image``, deliberately excludes chat models like
-``gemini-2.5-flash``). Uses the same ``google_models_get_probe`` as Imagen,
+family (``^gemini-(?:.*-image|nano-banana-)``, deliberately excludes chat
+models like ``gemini-2.5-flash``). Uses the same ``google_models_get_probe`` as Imagen,
 but with no known entitlement gap it needs no ``ImagenProvider``-style
 ``validate_model`` re-grade.
 
@@ -79,8 +79,11 @@ def _finish_reason_name(candidate: Any) -> str | None:
 class GeminiImageProvider(GoogleClientMixin, SyncProvider):
     """Provider adapter for Gemini-native image generation.
 
-    Models match the ``google-gemini-image`` family (``^gemini-.*-image``).
-    Current examples: ``gemini-2.5-flash-image``, ``gemini-3.1-flash-image``.
+    Models match the ``google-gemini-image`` family. Current examples:
+    ``gemini-nano-banana-2.1`` (Google's recommended default),
+    ``gemini-3-pro-image``, ``gemini-3.1-flash-image``,
+    ``gemini-3.1-flash-lite-image``, ``gemini-2.5-flash-image`` (retires
+    2027-03-15).
 
     Unlike Imagen, Gemini image models return inline base64 bytes via
     ``generateContent`` rather than an Imagen-style prediction object.

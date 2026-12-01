@@ -1,16 +1,15 @@
-<!-- last_verified: 2026-09-03 -->
+<!-- last_verified: 2026-11-17 -->
 # genblaze-google
 
-**Google provider adapters for [genblaze](https://github.com/backblaze-labs/genblaze) — [Veo](https://deepmind.google/technologies/veo/) text-to-video and Imagen/Gemini text-to-image — with SHA-256 provenance manifests on every output.**
+**Google provider adapters for [genblaze](https://github.com/backblaze-labs/genblaze) — [Veo](https://deepmind.google/technologies/veo/) text-to-video and Gemini (Nano Banana) text-to-image — with SHA-256 provenance manifests on every output.**
 
-`genblaze-google` wraps Google's generative media models (Veo 2, Veo 3, Imagen 4, Gemini-native image) as genblaze providers via the unified `google-genai` SDK. Works with both Gemini API keys and Google Cloud Vertex AI authentication. Compose Veo/Imagen/Gemini-image calls into multi-step AI pipelines, persist outputs to [Backblaze B2](https://www.backblaze.com/cloud-storage?utm_source=github&utm_medium=referral&utm_campaign=ai_artifacts&utm_content=genblaze) or any S3-compatible store, and emit a tamper-evident provenance manifest for every run.
+`genblaze-google` wraps Google's generative media models (Veo 3.1 on Vertex AI, Gemini-native image) as genblaze providers via the unified `google-genai` SDK. Works with both Gemini API keys and Google Cloud Vertex AI authentication. Compose Veo/Gemini-image calls into multi-step AI pipelines, persist outputs to [Backblaze B2](https://www.backblaze.com/cloud-storage?utm_source=github&utm_medium=referral&utm_campaign=ai_artifacts&utm_content=genblaze) or any S3-compatible store, and emit a tamper-evident provenance manifest for every run.
 
 ## Why genblaze-google
 
 - **Veo 3 with synchronized audio** — text-to-video + native audio, wrapped in a provenance manifest.
-- **Imagen 4 high-fidelity images** — photorealistic stills with full parameter tracking.
-- **Gemini-native image generation** — the only image path callable on a freshly created Gemini API key (Imagen requires account entitlement — see caveat below).
-- **Two auth modes** — Gemini API (`GEMINI_API_KEY`) for quick start, Vertex AI for enterprise / GCP orgs.
+- **Gemini-native image generation (Nano Banana)** — Google's image line since Imagen's shutdown, with full parameter tracking.
+- **Two auth modes** — Gemini API (`GEMINI_API_KEY`) for image generation, Vertex AI for Veo and enterprise / GCP orgs.
 - **Same SDK, any provider** — swap to Sora, Runway, Luma, Flux without rewriting pipeline logic.
 - **Provenance by default** — SHA-256 hash + canonical manifest on every generation.
 - **Durable storage** — plug `genblaze-s3` in for Backblaze B2 / AWS S3 / Cloudflare R2 / MinIO.
@@ -19,11 +18,16 @@
 
 | Provider class | Modality | Models |
 |---|---|---|
-| `VeoProvider` | video | `veo-3.0-generate-001` (with audio), `veo-3.0-fast-generate-001`, `veo-2.0-generate-001` |
-| `ImagenProvider` | image | `imagen-4.0-generate-001`, `imagen-4.0-fast-generate-001` — catalog-listed but entitlement-gated for new Gemini API keys (see caveat below) |
-| `GeminiImageProvider` | image | `gemini-2.5-flash-image`, `gemini-3.1-flash-image` — no entitlement gate; works on a freshly created key |
+| `VeoProvider` | video | `veo-3.1-generate-001` (with audio), `veo-3.1-fast-generate-001` — **Vertex AI only** |
+| `GeminiImageProvider` | image | `gemini-nano-banana-2.1` (recommended), `gemini-3-pro-image`, `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `gemini-2.5-flash-image` (retires 2027-03-15) |
+| `ImagenProvider` | image | **Deprecated.** Google shut down every Imagen model on 2026-08-17; the class warns on construction and will be removed in the next minor release. |
 
-Each is registered via entry points (`google-veo`, `google-imagen`, `google-gemini-image`).
+Each is registered via entry points (`google-veo`, `google-gemini-image`, `google-imagen`).
+
+> **Upstream shutdowns:** Google shut down every Veo model on the Gemini API
+> (veo-2.0/3.0 on 2026-06-30, the veo-3.1 previews on 2026-10-22). `VeoProvider`
+> needs Vertex AI auth and emits a `FutureWarning` when built with an API key.
+> Google's Gemini API replacement is `gemini-omni-1.2-flash`.
 
 ## Install
 
@@ -31,10 +35,10 @@ Each is registered via entry points (`google-veo`, `google-imagen`, `google-gemi
 pip install genblaze-google
 ```
 
-## Quickstart — Veo 3 text-to-video (with audio)
+## Quickstart — Veo 3.1 text-to-video (with audio, Vertex AI)
 
 ```bash
-export GEMINI_API_KEY="..."   # or use Vertex AI auth
+gcloud auth application-default login
 ```
 
 ```python
@@ -43,7 +47,8 @@ from genblaze_google import VeoProvider
 
 run, manifest = (
     Pipeline("veo-demo")
-    .step(VeoProvider(), model="veo-3.0-generate-001",
+    .step(VeoProvider(project="my-gcp-project", location="us-central1"),
+          model="veo-3.1-generate-001",
           prompt="A time-lapse of a coral reef coming to life, colorful fish "
                  "swimming through vibrant coral, natural ocean lighting",
           modality=Modality.VIDEO,
@@ -54,41 +59,15 @@ run, manifest = (
 print(run.steps[0].assets[0].url, manifest.canonical_hash)
 ```
 
-Vertex AI auth instead:
+Setting `GOOGLE_GENAI_USE_VERTEXAI=true` with `GOOGLE_CLOUD_PROJECT` also
+selects Vertex AI without passing `project`.
 
-```python
-provider = VeoProvider(project="my-gcp-project", location="us-central1")
-```
+Vertex returns the video bytes inline, and `fetch_output()` writes them to a
+local `file://` asset, so `ObjectStorageSink` can upload it to B2 without
+Google credentials in the sink. Pass `output_dir` to control where those files
+land (default: system temp).
 
-Both auth modes materialize the generated video to a local `file://` asset, so
-`ObjectStorageSink` can upload it to B2 without Google credentials in the sink.
-Vertex returns the bytes inline (no Files API on Vertex); the Gemini API path
-downloads them from the Files API — either way `fetch_output()` writes a local
-file and exposes a `file://` asset. Pass `output_dir` to control where those
-files land (default: system temp), same as `ImagenProvider` below.
-
-## Quickstart — Imagen 4 text-to-image
-
-```python
-from genblaze_google import ImagenProvider
-
-run, manifest = (
-    Pipeline("imagen-demo")
-    .step(ImagenProvider(output_dir="output/images"),
-          model="imagen-4.0-generate-001",
-          prompt="A photorealistic aerial view of a coral reef teeming with tropical fish",
-          modality=Modality.IMAGE, aspect_ratio="16:9")
-    .run(timeout=120)
-)
-```
-
-> **Entitlement caveat:** `imagen-4.0-*` is catalog-listed, so it passes
-> preflight, but Google gates `:predict` access behind account entitlement
-> that isn't visible until you actually try to generate — a freshly created
-> Gemini API key can still get a 404 here. If that happens, use
-> `GeminiImageProvider` below instead; it needs no such entitlement.
-
-## Quickstart — Gemini-native image generation
+## Quickstart — Gemini-native image generation (Nano Banana)
 
 ```python
 from genblaze_google import GeminiImageProvider
@@ -96,7 +75,7 @@ from genblaze_google import GeminiImageProvider
 run, manifest = (
     Pipeline("gemini-image-demo")
     .step(GeminiImageProvider(output_dir="output/images"),
-          model="gemini-2.5-flash-image",
+          model="gemini-nano-banana-2.1",
           prompt="A photorealistic aerial view of a coral reef teeming with tropical fish",
           modality=Modality.IMAGE)
     .run(timeout=120)
@@ -123,12 +102,12 @@ storage = ObjectStorageSink(
 | Auth mode | Env var / config |
 |---|---|
 | Gemini API (quickest) | `GEMINI_API_KEY` — https://aistudio.google.com/apikey |
-| Vertex AI | `VeoProvider(project=..., location=...)` + `gcloud auth application-default login` |
+| Vertex AI (required for Veo) | `VeoProvider(project=..., location=...)` + `gcloud auth application-default login` |
 
 ## Documentation
 
 - **Main repo**: https://github.com/backblaze-labs/genblaze
-- **Examples**: [`veo_video_pipeline.py`](https://github.com/backblaze-labs/genblaze/blob/main/examples/veo_video_pipeline.py) · [`imagen_pipeline.py`](https://github.com/backblaze-labs/genblaze/blob/main/examples/imagen_pipeline.py)
+- **Examples**: [`veo_video_pipeline.py`](https://github.com/backblaze-labs/genblaze/blob/main/examples/veo_video_pipeline.py) · [`gemini_image_pipeline.py`](https://github.com/backblaze-labs/genblaze/blob/main/examples/gemini_image_pipeline.py)
 
 ## Related packages
 

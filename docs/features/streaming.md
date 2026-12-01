@@ -1,4 +1,11 @@
-<!-- last_verified: 2026-07-15 -->
+---
+type: Library
+title: Streaming
+description: Push-style StreamEvent iterators over pipeline execution for progress UIs, dashboards and agent loops.
+status: stable
+stale_after: 2027-05-30T00:00:00Z
+owner: "@jeronimodeleon"
+---
 # Streaming
 
 Push-style event iterators over pipeline execution. Use for progress UIs, dashboards, or feeding an agent loop.
@@ -65,7 +72,7 @@ Notes:
 ```python
 pipe = (
     Pipeline("hero")
-    .step(provider, model="veo-3", prompt="a sunset", expected_duration_sec=180)
+    .step(provider, model="veo-3.1-generate-001", prompt="a sunset", expected_duration_sec=180)
 )
 
 for ev in pipe.stream():

@@ -120,20 +120,41 @@ def test_prompt_level_safety_block_raises_content_policy(mock_gemini):
 
 
 def test_family_matches_expected_slugs():
-    """Pin the ^gemini-.*-image family against issue #205's real catalog: it
-    must match every Gemini image slug (incl. -preview) and exclude chat."""
+    """Pin the ``^gemini-(?:.*-image|nano-banana-)`` family against the real
+    catalog: it must match every Gemini image slug (incl. -preview and the
+    versioned Nano Banana ID) and exclude chat, embedding, video and Imagen."""
     from genblaze_google._families import GOOGLE_GEMINI_IMAGE_FAMILY as fam
 
     for slug in (
+        "gemini-nano-banana-2.1",
         "gemini-2.5-flash-image",
         "gemini-3-pro-image",
         "gemini-3-pro-image-preview",
+        "gemini-3.1-flash-image",
         "gemini-3.1-flash-image-preview",
         "gemini-3.1-flash-lite-image",
     ):
         assert fam.pattern.match(slug), f"should match {slug}"
-    for slug in ("gemini-2.5-flash", "gemini-3-pro", "imagen-4.0-generate-001"):
+    # A bare ``gemini-nano-banana`` has no version and is not a published ID.
+    for slug in (
+        "gemini-2.5-flash",
+        "gemini-3-pro",
+        "gemini-nano-banana",
+        "gemini-omni-1.2-flash",
+        "gemini-embedding-001",
+        "imagen-4.0-generate-001",
+        "veo-3.1-generate-001",
+    ):
         assert not fam.pattern.match(slug), f"should NOT match {slug}"
+
+
+def test_module_docstring_lists_example_slugs():
+    """The module docstring names the same models the family advertises."""
+    import genblaze_google.gemini_image as mod
+    from genblaze_google._families import GOOGLE_GEMINI_IMAGE_FAMILY as fam
+
+    missing = [slug for slug in fam.example_slugs if f"``{slug}``" not in mod.__doc__]
+    assert not missing, f"gemini_image docstring omits {missing}"
 
 
 def test_generate_passes_prompt_to_generate_content(mock_gemini):
