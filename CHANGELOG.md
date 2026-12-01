@@ -33,6 +33,30 @@ package versions remain independent of release waves. See [RELEASE.md](RELEASE.m
 - Computed costs no longer carry float noise such as 0.30000000000000004. cost_usd from registry pricing, estimate_cost() and AgentResult.total_cost_usd are rounded to 9 decimal places, preserving sub-micro-dollar per-token rates. Persisted manifests, Parquet rows and canonical hashes are unchanged (#63).
 - ModelRegistry now updates its warning-dedup sets under its lock, so a concurrent fork() cannot copy a set mid-change on free-threaded Python. Document the concurrency guarantee (#58).
 
+### genblaze-google
+
+#### Added
+
+- `GeminiOmniVideoProvider` (entry point `google-omni`) for
+  `gemini-omni-1.2-flash`, the Gemini API's video model since Google shut
+  down Veo there. It runs as a background interaction through the
+  Interactions API (submit / poll / fetch, so `resume()` works from the
+  interaction id) and writes each clip to a local `file://` asset with
+  native-audio metadata. Text-to-video only; needs `google-genai>=1.55`.
+#### Fixed
+
+- Generated videos are now written with a buffered writer that loops until
+  every byte lands. The hardened output path and write (#284) moved to a
+  module shared by Veo and Omni.
+- A multi-video fetch that fails partway (a download or a write) now leaves
+  no files or assets behind, so the retried fetch succeeds instead of being
+  refused by the overwrite guard. Previously Veo could also attach duplicate
+  assets on retry.
+- Request timeouts, connection errors and 502/503/504 responses are
+  classified as retryable (`TIMEOUT` / `SERVER_ERROR`) instead of `UNKNOWN`,
+  so a network blip during a long poll no longer fails the step. A 5xx code
+  must now stand alone, so an id or count containing one stays `UNKNOWN`.
+
 ### genblaze-openai
 
 #### Added
