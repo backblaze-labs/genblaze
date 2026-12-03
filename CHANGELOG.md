@@ -37,7 +37,7 @@ package versions remain independent of release waves. See [RELEASE.md](RELEASE.m
 
 #### Fixed
 
-- Route Kling 3.0 Turbo image inputs to first_frame and serialize whole-second durations as strings (#366).
+- Route Kling 3.0 Turbo image inputs to `first_frame` and serialize whole-second durations as strings (#366).
 
 ### genblaze-openai
 

@@ -137,7 +137,7 @@ def test_kling_turbo_pipeline_routes_an_external_image(provider, monkeypatch):
             modality=Modality.VIDEO,
             external_inputs=[source],
             duration=15,
-            resolution="1080p",
+            resolution="1080P",
         )
         .run(timeout=5, raise_on_failure=True)
     )
@@ -159,6 +159,7 @@ def test_kling_turbo_pipeline_routes_an_external_image(provider, monkeypatch):
         ({"first_frame": "https://example.com/anchor.png", "duration": 16}, "duration"),
         ({"first_frame": "https://example.com/anchor.png", "duration": 3.5}, "duration"),
         ({"first_frame": "https://example.com/anchor.png", "resolution": "4K"}, "resolution"),
+        ({"first_frame": "https://example.com/anchor.png", "resolution": 1080}, "resolution"),
     ],
 )
 def test_kling_turbo_rejects_invalid_parameters_without_submitting(provider, params, field):
@@ -722,7 +723,8 @@ def test_seedance_single_image_maps_to_first_frame(provider):
 
 
 def test_unknown_video_model_still_hits_fallback(provider):
-    """Unknown video slugs continue to route through the fallback's single ``image`` slot."""
+    """A genuinely-unknown video slug still routes through the permissive
+    fallback's single ``image`` slot — only Seedance was pulled out of it."""
     from genblaze_core.models.asset import Asset
 
     step = Step(

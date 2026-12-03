@@ -94,6 +94,10 @@ def _coerce_kling_duration(value: Any) -> Any:
     return str(seconds) if type(seconds) is int else seconds
 
 
+def _coerce_kling_resolution(value: Any) -> Any:
+    return value.lower() if isinstance(value, str) else value
+
+
 _DURATION_PARAM_CONTRACT: _DurationParamContract = {
     "param_coercers": {"duration": _coerce_whole_seconds},
     "param_schemas": {"duration": _DURATION_SECONDS_SCHEMA},
@@ -220,8 +224,10 @@ _GMI_VIDEO_VEO_FAMILY = ModelFamily(
 
 # Kling V2.1 wire form is PascalCase per GMI's 2026-04-14 blog
 # (``Kling-Text2Video-V2.1-Master`` $0.28/req, ``Kling-Image2Video-V2.1-Master``
-# $0.28/req). Newer examples such as ``kling-v2-5-turbo`` and
-# ``kling-v3-text-to-video`` use lowercase and fall through to the fallback.
+# $0.28/req). Newer V2.5/V3 series ship lowercase (``kling-v2-5-turbo``,
+# ``kling-v3-text-to-video``); they hit the permissive fallback. This
+# family captures only the PascalCase V2.1 family that needs canonical
+# rewriting from lowercase callers.
 _KLING_V21_CANONICAL: dict[str, str] = {
     "kling-text2video-v2.1-master": "Kling-Text2Video-V2.1-Master",
     "kling-image2video-v2.1-master": "Kling-Image2Video-V2.1-Master",
@@ -259,6 +265,8 @@ _GMI_VIDEO_KLING_V21_FAMILY = ModelFamily(
 )
 
 
+# GMI's parameter reference lists exactly these four fields (checked 2026-12-04):
+# https://docs.gmicloud.ai/model-quickstarts/video/kling-3-0-turbo-i2v#4-parameter-reference
 _GMI_VIDEO_KLING_TURBO_I2V_FAMILY = ModelFamily(
     name="gmi-video-kling-turbo-i2v",
     pattern=re.compile(r"^kling-3\.0-turbo-i2v$", re.IGNORECASE),
@@ -277,7 +285,7 @@ _GMI_VIDEO_KLING_TURBO_I2V_FAMILY = ModelFamily(
         **ParamSurface.empty()
         .extend("first_frame", "prompt", "duration", "resolution")
         .with_aliases(image="first_frame", image_url="first_frame")
-        .with_coercers(duration=_coerce_kling_duration)
+        .with_coercers(duration=_coerce_kling_duration, resolution=_coerce_kling_resolution)
         .build(),
     ),
     description="Kling 3.0 Turbo image-to-video with a single source frame.",
