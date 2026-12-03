@@ -18,7 +18,7 @@
 
 | Provider class | Modality | Example models |
 |---|---|---|
-| `GMICloudVideoProvider` | video | `Kling-Text2Video-V2.1-Master`, `Kling-Image2Video-V2.1-Master`, `Veo3`, `wan2.6-t2v`, `seedance-1-0-pro-250528`, `sora-2-pro` |
+| `GMICloudVideoProvider` | video | `kling-3.0-turbo-i2v`, `Kling-Text2Video-V2.1-Master`, `Kling-Image2Video-V2.1-Master`, `Veo3`, `wan2.6-t2v`, `seedance-1-0-pro-250528`, `sora-2-pro` |
 | `GMICloudImageProvider` | image | `seedream-5.0-lite`, `gemini-2.5-flash-image`, `reve-edit-fast-20251030`, `flux-kontext-pro` |
 | `GMICloudAudioProvider` | audio | `elevenlabs-tts-v3`, `minimax-tts-speech-2.6-turbo`, `minimax-music-2.5` |
 
@@ -54,6 +54,33 @@ print(run.steps[0].assets[0].url)
 # step.cost_usd is None unless you've registered pricing — see
 # docs/reference/pricing-recipes.md for the GMICloud rate sheet.
 ```
+
+### Animate a source image with Kling 3.0 Turbo
+
+Pass the image from a prior pipeline step or supply an `Asset` with `external_inputs`.
+Genblaze routes the asset to GMICloud's `first_frame` parameter. An explicit
+`first_frame` value takes precedence over the pipeline input.
+
+```python
+from genblaze_core import Modality, Pipeline
+from genblaze_core.models.asset import Asset
+from genblaze_gmicloud import GMICloudVideoProvider
+
+source = Asset(url="https://example.com/product.png", media_type="image/png")
+run, manifest = (
+    Pipeline("gmicloud-product-motion")
+    .step(GMICloudVideoProvider(), model="kling-3.0-turbo-i2v",
+          modality=Modality.VIDEO, external_inputs=[source],
+          prompt="A slow camera push toward the product",
+          duration=3, resolution="720p")
+    .run(timeout=900, raise_on_failure=True)
+)
+print(run.steps[0].assets[0].url)
+```
+
+Kling 3.0 Turbo accepts whole durations from 3 to 15 seconds with `720p`
+or `1080p` resolution. Genblaze serializes the duration in the format
+required by the [GMICloud API](https://docs.gmicloud.ai/model-quickstarts/video/kling-3-0-turbo-i2v).
 
 ## Quickstart — image (Seedream)
 

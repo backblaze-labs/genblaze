@@ -14,7 +14,9 @@ Families, ordered most-specific-first:
    unstable example.
 4. ``gmi-video-kling-v21`` — Kling V2.1 (Text2Video / Image2Video),
    PascalCase wire form via ``canonical_slug``.
-5. ``gmi-video-seedance`` — Seedance first/last-frame (FLF2V) and
+5. ``gmi-video-kling-turbo-i2v`` — Kling 3.0 Turbo I2V. Routes the
+   source to ``first_frame`` and uses a string duration.
+6. ``gmi-video-seedance`` — Seedance first/last-frame (FLF2V) and
    single-image I2V. Adds ``first_frame`` / ``last_frame`` — GMI's
    documented native slot names — so both frames of an FLF2V pair reach
    the wire instead of silently degrading to the fallback's single
@@ -49,6 +51,7 @@ from genblaze_core.providers import (
     ModelSpec,
     ParamSchema,
     ParamSurface,
+    StringSchema,
     route_images,
 )
 
@@ -84,6 +87,15 @@ def _coerce_whole_seconds(value: Any) -> Any:
         if re.fullmatch(r"[+-]?\d+", stripped):
             return int(stripped)
     return value
+
+
+def _coerce_kling_duration(value: Any) -> Any:
+    seconds = _coerce_whole_seconds(value)
+    return str(seconds) if type(seconds) is int else seconds
+
+
+def _coerce_kling_resolution(value: Any) -> Any:
+    return value.lower() if isinstance(value, str) else value
 
 
 _DURATION_PARAM_CONTRACT: _DurationParamContract = {
@@ -253,6 +265,36 @@ _GMI_VIDEO_KLING_V21_FAMILY = ModelFamily(
 )
 
 
+# GMI's parameter reference lists exactly these four fields (checked 2026-12-04):
+# https://docs.gmicloud.ai/model-quickstarts/video/kling-3-0-turbo-i2v#4-parameter-reference
+_GMI_VIDEO_KLING_TURBO_I2V_FAMILY = ModelFamily(
+    name="gmi-video-kling-turbo-i2v",
+    pattern=re.compile(r"^kling-3\.0-turbo-i2v$", re.IGNORECASE),
+    spec_template=ModelSpec(
+        model_id="*",
+        modality=Modality.VIDEO,
+        input_mapping=route_images(slots=("first_frame",)),
+        param_required=frozenset({"first_frame"}),
+        param_schemas={
+            "first_frame": StringSchema(min_len=1),
+            "prompt": StringSchema(max_len=2500),
+            "duration": StringSchema(enum=frozenset(str(value) for value in range(3, 16))),
+            "resolution": StringSchema(enum=frozenset({"720p", "1080p"})),
+        },
+        extras=_ENVELOPE,
+        **ParamSurface.empty()
+        .extend("first_frame", "prompt", "duration", "resolution")
+        .with_aliases(image="first_frame", image_url="first_frame")
+        .with_coercers(duration=_coerce_kling_duration, resolution=_coerce_kling_resolution)
+        .build(),
+    ),
+    description="Kling 3.0 Turbo image-to-video with a single source frame.",
+    example_slugs=("kling-3.0-turbo-i2v",),
+    canonical_slug=str.lower,
+    probe=empty_payload_request_probe,
+)
+
+
 # Seedance FLF2V (first/last-frame) and single-image I2V — GMI documents
 # ``first_frame``/``last_frame`` as the native slot names. Without this
 # family, seedance slugs fell through to the permissive fallback's
@@ -312,6 +354,7 @@ def build_video_registry() -> ModelRegistry:
             _GMI_VIDEO_WAN_R2V_FAMILY,
             _GMI_VIDEO_VEO_FAMILY,
             _GMI_VIDEO_KLING_V21_FAMILY,
+            _GMI_VIDEO_KLING_TURBO_I2V_FAMILY,
             _GMI_VIDEO_SEEDANCE_FAMILY,
         ),
         fallback=_FALLBACK,
