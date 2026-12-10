@@ -84,13 +84,13 @@ testing = ["pytest>=7.0"]
 # floor, not a specific CVE/API cutoff — Ed25519 raw-key encode/decode has
 # been available since cryptography~=2.6. Revisit once Mode 2 signing is
 # declared stable. <51: bounded-major convention (#61), verified on 50.x.
-signing = ["cryptography>=42.0,<51"]
+signing = ["cryptography>=42.0,<52"]
 dev = [
     "pytest>=7.0",
     "pytest-asyncio>=0.21",
     "pytest-cov>=4.0",
     # Pinned to CI's ruff (ci.yml lint job) so `make lint` and CI agree.
-    "ruff==0.14.0",
+    "ruff==0.17.6",
     "mypy>=1.8",
     "deptry>=0.23",
     "pyarrow>=14.0,<27",
@@ -100,7 +100,7 @@ dev = [
     "jsonschema>=4.0",
     "hypothesis>=6.0",
     "httpx>=0.24,<1",
-    "cryptography>=42.0,<51",
+    "cryptography>=42.0,<52",
     "opentelemetry-api>=1.20,<2",
     "google-re2>=1.0,<2",
     # Test-only since #249: JPEG/WebP embedding splices XMP bytes directly, so
