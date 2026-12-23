@@ -85,6 +85,7 @@ pip install genblaze-hume            # Hume AI Octave TTS (currently uninstallab
 pip install genblaze-assemblyai      # AssemblyAI speech-to-text / transcription
 pip install genblaze-atlascloudai    # Atlas Cloud image and video generation
 pip install genblaze-falai           # fal.ai image, video, and audio generation
+pip install genblaze-wanyou          # WanYou (lxmone.xyz) image and video generation
 ```
 
 Install names use hyphens, Python imports use underscores: `pip install genblaze-<name>` → `import genblaze_<name>`. Two exceptions: `genblaze-atlascloudai` → `import genblaze_atlascloud`, `genblaze-falai` → `import genblaze_fal`.
@@ -204,6 +205,7 @@ Every provider reads its credentials from an environment variable. You don't nee
 | AssemblyAI (speech-to-text) | `ASSEMBLYAI_API_KEY` | [assemblyai.com/app/api-keys](https://www.assemblyai.com/app/api-keys) |
 | Atlas Cloud (image, video) | `ATLASCLOUD_API_KEY` | [atlascloud.ai/console/api-keys](https://www.atlascloud.ai/console/api-keys) |
 | fal.ai (image, video, audio) | `FAL_KEY` | [fal.ai/dashboard/keys](https://fal.ai/dashboard/keys) |
+| WanYou (`lxmone.xyz`, image, video) | `WANYOU_API_KEY` | [lxmone.xyz/docs](https://lxmone.xyz/docs) |
 
 **Example — one provider + B2 storage:**
 
