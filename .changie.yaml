@@ -28,6 +28,7 @@ components:
   - 'genblaze-runway'
   - 'genblaze-s3'
   - 'genblaze-stability-audio'
+  - 'genblaze-wanyou'
   - '@genblaze/spec'
   - 'Internal'
 kinds:

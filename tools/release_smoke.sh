@@ -58,6 +58,7 @@ PACKAGES=(
     "libs/connectors/assemblyai"
     "libs/connectors/atlascloud"
     "libs/connectors/fal"
+    "libs/connectors/wanyou"
     "cli"
     "libs/meta"
 )
