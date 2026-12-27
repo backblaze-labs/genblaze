@@ -182,8 +182,8 @@ def _parse_response(model: str, raw: Any) -> ChatResponse:
             if fn:
                 tool_calls.append(
                     ToolCall(
-                        id=fn.get("id", fn.get("name", "")),
-                        name=fn.get("name", ""),
+                        id=fn.get("id") or fn.get("name") or "",
+                        name=fn.get("name") or "",
                         arguments=fn.get("args", {}) or {},
                     )
                 )
