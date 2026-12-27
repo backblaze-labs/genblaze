@@ -285,6 +285,43 @@ def test_function_call_parsed(mock_client):
     assert resp.tool_calls[0].arguments == {"city": "Tokyo"}
 
 
+def _sdk_function_call(call_id: str | None, name: str | None = "get_weather") -> dict:
+    """A `function_call` part as the SDK's `model_dump()` emits it: unset fields are None."""
+    return {
+        "id": call_id,
+        "name": name,
+        "args": {"city": "Tokyo"},
+        "partial_args": None,
+        "will_continue": None,
+    }
+
+
+@pytest.mark.parametrize(("call_id", "expected"), [(None, "get_weather"), ("abc", "abc")])
+def test_function_call_id_from_sdk_dump(mock_client, call_id, expected):
+    mock_client.models.generate_content.return_value = _mock_response(
+        text="", function_calls=[_sdk_function_call(call_id)]
+    )
+    resp = chat("gemini-2.5-flash", prompt="weather?", client=mock_client)
+    assert resp.tool_calls[0].id == expected
+
+
+def test_function_call_without_id_or_name(mock_client):
+    mock_client.models.generate_content.return_value = _mock_response(
+        text="", function_calls=[_sdk_function_call(None, name=None)]
+    )
+    resp = chat("gemini-2.5-flash", prompt="weather?", client=mock_client)
+    assert resp.tool_calls[0].id == ""
+    assert resp.tool_calls[0].name == ""
+
+
+def test_achat_function_call_without_id(mock_client):
+    mock_client.models.generate_content.return_value = _mock_response(
+        text="", function_calls=[_sdk_function_call(None)]
+    )
+    resp = asyncio.run(achat("gemini-2.5-flash", prompt="weather?", client=mock_client))
+    assert resp.tool_calls[0].id == "get_weather"
+
+
 def test_temperature_and_max_tokens(mock_client):
     chat(
         "gemini-2.5-flash",

@@ -1,0 +1,7 @@
+component: genblaze-google
+kind: Fixed
+body: |-
+  `chat()` and `achat()` no longer raise a pydantic `ValidationError` when Gemini
+    returns a function call without an `id`. The tool call id falls back to the
+    function name.
+time: '2026-12-28T00:00:00Z'
