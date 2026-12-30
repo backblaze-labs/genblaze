@@ -251,7 +251,7 @@ class ElevenLabsTTSProvider(SyncProvider):
             # the spec is permissive apart from pricing.
             payload = self.prepare_payload(step)
 
-            voice_id = payload.get("voice_id", "JBFqnCBsd6RMkjVDRZzb")
+            voice_id = payload.get("voice_id", "6WwXjDDEMyNmFG95zycZ")
             output_format = payload.get("output_format", "mp3_44100_128")
             media_type = _FORMAT_TO_MIME.get(output_format, "audio/mpeg")
             ext = _FORMAT_TO_EXT.get(media_type, ".mp3")

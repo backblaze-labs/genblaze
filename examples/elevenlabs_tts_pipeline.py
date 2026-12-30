@@ -31,7 +31,7 @@ def main() -> None:
                 "ElevenLabs and tracked with full provenance."
             ),
             modality=Modality.AUDIO,
-            voice_id="JBFqnCBsd6RMkjVDRZzb",
+            voice_id="6WwXjDDEMyNmFG95zycZ",
             output_format="mp3_44100_128",
         )
         .run(timeout=60, max_retries=1)

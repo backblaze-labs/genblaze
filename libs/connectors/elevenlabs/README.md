@@ -46,7 +46,7 @@ run, manifest = (
           model="eleven_v3",
           prompt="Welcome to Genblaze — AI media pipelines with full provenance.",
           modality=Modality.AUDIO,
-          voice_id="JBFqnCBsd6RMkjVDRZzb",
+          voice_id="6WwXjDDEMyNmFG95zycZ",
           output_format="mp3_44100_128")
     .run(timeout=60)
 )
